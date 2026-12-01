@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A fast, feature-rich React table component with grouping, sorting, filtering, and pagination capabilities. Built with Material UI for a beautiful, modern interface.
+A fast, feature-rich React table component with grouping, sorting, filtering, pagination, optional pinned columns, and an optional sticky header. Built with Material UI for a beautiful, modern interface.
 
 This table is fast, has grouping abilities and can work with up to 10 million rows with grouping.
 
@@ -198,7 +198,7 @@ There are more examples in the src/examples directory.
 
 ## Props
 
-This table currently has 6 props:
+This table currently has 8 props:
 
 1. <code>data</code> - your data.
 2. <code>fields</code> - your fields. This where most of the configuration is made.
@@ -206,6 +206,8 @@ This table currently has 6 props:
 4. <code>onSelectionChange</code> - `(selectedIds: string[]) => void` (optional) - Callback function that is called whenever the selection changes. Receives an array of selected row IDs.
 5. <code>localStorageKey</code> - `string` (optional) - If provided, table state (groupings, search, filters, selection, sort) is saved to and restored from localStorage under this key.
 6. <code>defaultPageSize</code> - `number` (optional) - Default rows per page. Must be one of the table page size options (10, 25, 50, 100). If the value is not in this list, a console error is logged and the first option (10) is used; the table still renders.
+7. <code>stickyHeader</code> - `boolean` (optional, default `false`) - Keeps the header row visible while the table body scrolls inside the table. Off unless you set it.
+8. <code>scrollMaxHeight</code> - `number | string` (optional) - Max height of that scroll container. A number is pixels (`480` → `480px`). A string is used as CSS (`"50vh"`, `"calc(100vh - 240px)"`). Applied only when `stickyHeader` is `true` or a column is pinned. If you omit it in that mode, the table uses `calc(100vh - 240px)`.
 
 ### Row Selection
 
@@ -272,8 +274,55 @@ function App() {
 - <code>searchable</code> - `boolean` (optional) - Indicates if this column can be searched using the search bar.
 - <code>filterable</code> - `boolean` (optional) - Indicates if this column can be filtered using the filter panel.
 - <code>renderComponent</code> - `(row: T) => JSX.Element` (optional) - A function that receives the row data (type `T`) and returns a React element. Provides full TypeScript type safety. If not provided, the value of `row[key]` will be displayed.
-- <code>width</code> - `number` (optional) - Column width in pixels. If not provided, the column width will be automatically determined based on its content.
+- <code>width</code> - `number` (optional) - Column width in pixels. If not provided, the column width will be automatically determined based on its content. When the column is pinned, this value is used for its sticky offset.
+- <code>pinned</code> - `'left' | 'right'` (optional) - Pins the column to that edge while the table scrolls. Omit it and the column stays in normal flow.
 - <code>sorted</code> - `'asc' | 'desc'` (optional, internal) - Current sort direction. Managed internally by the component.
+
+### Pinned columns and sticky header
+
+Both features are off unless you opt in. Existing tables that do not set `pinned`, `stickyHeader`, or `scrollMaxHeight` keep the current layout and scroll with the page.
+
+When `stickyHeader` is `true`, or any column has `pinned`, the table body scrolls inside one container on both axes. The container's max height comes from `scrollMaxHeight`.
+
+```typescript
+import { DataTable, TableField } from 'react-turbo-table';
+
+interface User {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+}
+
+const fields: TableField<User>[] = [
+    { key: 'name', headerText: 'Name', pinned: 'left', width: 180 },
+    { key: 'email', headerText: 'Email', width: 260 },
+    { key: 'role', headerText: 'Role' }, // content-sized; width is measured
+    { key: 'id', headerText: 'ID', pinned: 'right', width: 120 },
+];
+
+export function UserTable({ users }: { users: User[] }) {
+    return (
+        <DataTable
+            data={users}
+            fields={fields}
+            selectable
+            stickyHeader
+            scrollMaxHeight={480}
+        />
+    );
+}
+```
+
+**How pinning works**
+
+- Left-pinned columns stick to the left edge, in field order. Right-pinned columns stick to the right edge, in field order. The last right-pinned field sits on the right edge.
+- Set `width` when you want a fixed column. If you omit `width`, the table measures the header and body cells and uses that width for the sticky offset. Widths are cached and recomputed when the fields, the current page, or the container width change.
+- With `selectable` and at least one left-pinned column, the checkbox column is also pinned at the far left (50px). A right pin alone does not pin the checkbox.
+- Pinned body cells stay opaque so scrolling cells do not show through. Pinned header cells stick vertically and horizontally. Other header cells stick to the top only when `stickyHeader` is `true`.
+- Grouped tables pin and stick on the root table only. Nested group tables do not add a second horizontal scrollbar, and group rows stay full width.
+
+Sorting, filtering, grouping, selection, pagination, and the `localStorage` payload are unchanged.
 
 ## Troubleshooting
 

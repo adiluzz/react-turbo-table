@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaultPageSizeOptions } from "../data_table/DataTable.const";
 import { BaseRow, TableField, TableProps } from "../data_table/DataTable.interface";
 import Pagination from "../pagination/Pagination";
+import { buildPinOffsets, hasPinnedField, PinLayout, pinnedFieldsNeedMeasure, resolveScrollMaxHeight, useMeasuredColumnWidths } from "./columnPinning";
 import GroupedTableRow from "./GroupedTableRow";
 import { TableDetail, TableOverflowContainer, TableRowWrapper } from "./Table.components";
 import { getTableContext } from "./Table.context";
@@ -20,12 +21,13 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 			searchable: field.searchable,
 			filterable: field.filterable,
 			width: field.width,
+			pinned: field.pinned,
 		});
 	}).join('|');
 };
 
 
-const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp }: TableProps<T>) => {
+const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, stickyHeader = false, scrollMaxHeight }: TableProps<T>) => {
     const TableContext = getTableContext<T>();
     const [tableData, setTableData] = useState<BaseRow<T>[]>(data);
     const [curData, setCurData] = useState<BaseRow<T>[]>();
@@ -77,6 +79,31 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         setTableDataAction(data);
     }, [data, setTableDataAction])
 
+    // Pinning and the sticky header scroll inside the root table only.
+    // Nested group tables keep the previous overflow so they do not add a second scrollbar.
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const rootPinning = !isNestedTable && hasPinnedField(fields);
+    const rootSticky = !isNestedTable && stickyHeader;
+    const useScrollContainer = rootPinning || rootSticky;
+    const needsMeasure = rootPinning && pinnedFieldsNeedMeasure(fields);
+    const pinCheckbox = rootPinning && selectable && fields.some((field) => field.pinned === 'left');
+    const pinMeasureKey = useMemo(() => {
+        if (!needsMeasure) return '';
+        const fieldPart = fields.map((field) => `${String(field.key)}:${field.pinned ?? ''}:${field.width ?? ''}`).join('|');
+        const rowPart = `${page}:${(curData ?? []).map((row) => String(row.id ?? '')).join(',')}`;
+        return `${fieldPart}#${rowPart}`;
+    }, [needsMeasure, fields, curData, page]);
+    const measuredWidths = useMeasuredColumnWidths(needsMeasure, scrollRef, pinMeasureKey);
+    const pinLayout = useMemo<PinLayout | undefined>(() => {
+        if (!useScrollContainer) return undefined;
+        return {
+            stickyHeader: rootSticky,
+            pinCheckbox,
+            measure: needsMeasure,
+            offsets: rootPinning ? buildPinOffsets(fields, measuredWidths, pinCheckbox) : {},
+        };
+    }, [useScrollContainer, rootSticky, pinCheckbox, needsMeasure, rootPinning, fields, measuredWidths]);
+
     return <TableContext.Provider
         value={{
             tableData,
@@ -104,8 +131,17 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
             }}
         >
             <TableOverflowContainer
+                ref={scrollRef}
                 $isNested={isNestedTable}
-                sx={isNestedTable ? { overflow: 'visible', width: '100%', margin: 0, padding: 0 } : {}}
+                sx={isNestedTable
+                    ? { overflow: 'visible', width: '100%', margin: 0, padding: 0 }
+                    : useScrollContainer
+                        ? {
+                            maxHeight: resolveScrollMaxHeight(scrollMaxHeight),
+                            overflowX: 'auto',
+                            overflowY: 'auto',
+                        }
+                        : undefined}
             >
                 <TableConditional
                     renderHeaders={!!renderHeaders}
@@ -114,6 +150,7 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
                     onRowSelectionChange={onRowSelectionChange}
                     onGroupSelectionChange={onGroupSelectionChange}
                     onSortChange={onSortChange}
+                    pinLayout={pinLayout}
                 >
                     {curData && curData.map((row) => {
                         // Format the grouped value for display
@@ -179,6 +216,7 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
                                 onGroupSelectionChange={onGroupSelectionChange}
                                 pageSize={pageSize}
                                 setPageSize={setPageSize}
+                                pinCheckbox={pinLayout?.pinCheckbox}
                             />
                         ) : (
                             <TableRowWrapper
@@ -199,6 +237,8 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
                                         $width={50} 
                                         $isCheckbox={true}
                                         className="checkbox-cell"
+                                        $pin={pinLayout?.pinCheckbox ? 'left' : undefined}
+                                        $pinOffset={pinLayout?.pinCheckbox ? 0 : undefined}
                                     >
                                         <Checkbox
                                             checked={row.id ? selectedIds?.has(row.id) || false : false}
@@ -211,17 +251,25 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
                                         />
                                     </TableDetail>
                                 )}
-                                {fields.map((field, index) => (
+                                {fields.map((field, index) => {
+                                    const fieldKey = String(field.key);
+                                    const pin = pinLayout?.offsets[fieldKey];
+                                    const measureCell = !!pinLayout?.measure && field.width == null && !!pin;
+                                    return (
                                     <TableDetail 
-                                        key={String(field.key)} 
+                                        key={fieldKey} 
                                         $width={field.width}
+                                        $pin={pin?.side}
+                                        $pinOffset={pin?.offset}
+                                        data-col-key={measureCell ? fieldKey : undefined}
                                         sx={selectable && index === 0 ? { paddingLeft: '0 !important' } : undefined}
                                     >
                                         {field.renderComponent
                                             ? field.renderComponent(row as T)
                                             : row[field.key as never]}
                                     </TableDetail>
-                                ))}
+                                    );
+                                })}
                             </TableRowWrapper>
                         );
                     })}

@@ -1,6 +1,7 @@
 import { Table, TableBody, TableHead } from "@mui/material";
 import { ReactNode } from "react";
 import { BaseRow, SortDirection } from "../data_table/DataTable.interface";
+import { PinLayout } from "./columnPinning";
 import { TableWrapper } from "./Table.components";
 import TableHeaders from "./TableHeaders";
 
@@ -13,17 +14,28 @@ type TableConditionalProps<T> = {
     onRowSelectionChange?: (rowId: string, selected: boolean) => void;
     onGroupSelectionChange?: (groupRow: BaseRow<T>, selected: boolean) => void;
     onSortChange?: (field: string, direction: SortDirection | undefined) => void;
+    /** Set when the root table is scrolling for a sticky header or pinned columns. */
+    pinLayout?: PinLayout;
 };
 
-const TableConditional = <T,>({ children, renderHeaders, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange }: TableConditionalProps<T>) => {
+const TableConditional = <T,>({ children, renderHeaders, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pinLayout }: TableConditionalProps<T>) => {
+    // Sticky cells paint incorrectly when borders are collapsed.
+    const separateBorders = pinLayout != null;
     return <TableWrapper>
             <Table
-                sx={{
+                sx={(theme) => ({
                     tableLayout: 'auto', // Use auto layout for content-based column widths
-                    borderCollapse: 'collapse',
+                    borderCollapse: separateBorders ? 'separate' : 'collapse',
                     borderSpacing: 0,
                     margin: 0,
                     width: '100%',
+                    ...(separateBorders ? {
+                        '& .MuiTableHead-root': {
+                            backgroundColor: theme.palette.mode === 'dark'
+                                ? theme.palette.grey[800]
+                                : theme.palette.grey[50],
+                        },
+                    } : {}),
                     '& .MuiTableCell-root': {
                         borderBottom: '1px solid',
                         borderColor: 'divider',
@@ -63,9 +75,8 @@ const TableConditional = <T,>({ children, renderHeaders, selectable, selectedIds
                     '& .MuiTableRow-root .MuiTableCell-root': {
                         verticalAlign: 'middle',
                     },
-                }}
+                })}
                 size="small"
-                stickyHeader
             >
             {
                 renderHeaders &&
@@ -76,6 +87,7 @@ const TableConditional = <T,>({ children, renderHeaders, selectable, selectedIds
                         onRowSelectionChange={onRowSelectionChange}
                         onGroupSelectionChange={onGroupSelectionChange}
                         onSortChange={onSortChange}
+                        pinLayout={pinLayout}
                     />
                 </TableHead>
             }

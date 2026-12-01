@@ -21,10 +21,12 @@ type GroupedTableRowProps<T> = {
     onGroupSelectionChange?: (groupRow: BaseRow<T>, selected: boolean) => void;
     pageSize?: number;
     setPageSize?: React.Dispatch<React.SetStateAction<number>>;
+    /** Pin the checkbox cell when the root table pinned it. Group content stays full width. */
+    pinCheckbox?: boolean;
 }
 
 const GroupedTableRow = <T,>(
-    { row, value, depth, fields, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, pageSize, setPageSize }: GroupedTableRowProps<T>) => {
+    { row, value, depth, fields, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, pageSize, setPageSize, pinCheckbox = false }: GroupedTableRowProps<T>) => {
     const [open, setOpen] = useState<boolean>(false);
     const ctx = useDataTableContext();
 
@@ -112,6 +114,8 @@ const GroupedTableRow = <T,>(
                     $width={50} 
                     $isCheckbox={true}
                     className="checkbox-cell"
+                    $pin={pinCheckbox ? 'left' : undefined}
+                    $pinOffset={pinCheckbox ? 0 : undefined}
                     sx={{ paddingRight: '0 !important' }}
                 >
                     <Checkbox
@@ -166,7 +170,7 @@ const GroupedTableRow = <T,>(
             },
         }}>
             {selectable && (
-                <TableDetail key="__select" $width={50} $isCheckbox={true} sx={{ border: 'none !important', verticalAlign: 'top', height: 'auto' }}>
+                <TableDetail key="__select" $width={50} $isCheckbox={true} $pin={pinCheckbox ? 'left' : undefined} $pinOffset={pinCheckbox ? 0 : undefined} sx={{ border: 'none !important', verticalAlign: 'top', height: 'auto' }}>
                     {/* Empty cell to align with checkbox column */}
                 </TableDetail>
             )}

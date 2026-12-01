@@ -11,6 +11,8 @@ export interface TableField<T = object> {
     searchable?: boolean;
     filterable?: boolean;
     width?: number; // Optional column width in pixels. If not provided, column width will be based on content.
+    /** Pin this column while the table scrolls. Omit it and the column stays in normal flow. */
+    pinned?: 'left' | 'right';
 }
 
 // Public API - users provide T[] directly
@@ -22,6 +24,14 @@ export type DataTableProps<T> = {
     localStorageKey?: string; // If provided, table state will be saved to and loaded from localStorage
     /** Default rows per page. Must be one of the table page size options (e.g. 10, 25, 50, 100). If invalid, a console error is logged and the first option is used. */
     defaultPageSize?: number;
+    /** Stick the header row inside the table scroll container. Off unless set. */
+    stickyHeader?: boolean;
+    /**
+     * Max height of the table scroll container.
+     * Applied only when `stickyHeader` is true or a column is pinned.
+     * A number is pixels. A string is used as a CSS length.
+     */
+    scrollMaxHeight?: number | string;
 };
 
 // Internal types for grouping (not exported in public API)
@@ -62,6 +72,10 @@ export type TableProps<T> = {
     /** When provided (by DataTable), page size is controlled and persisted in localStorage */
     pageSize?: number;
     setPageSize?: React.Dispatch<React.SetStateAction<number>>;
+    /** Stick the header row. Ignored on nested group tables. */
+    stickyHeader?: boolean;
+    /** Scroll-container max height. Ignored on nested group tables and when pinning and sticky header are both off. */
+    scrollMaxHeight?: number | string;
 }
 
 export type GroupingHash<T> = {

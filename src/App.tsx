@@ -3,7 +3,7 @@ import DataTable from './components/data_table/DataTable';
 import { DataTableProps } from './components/data_table/DataTable.interface';
 
 
-const App = <T,>({ data, fields, selectable, onSelectionChange, localStorageKey, defaultPageSize }: DataTableProps<T>) => {
+const App = <T,>({ data, fields, selectable, onSelectionChange, localStorageKey, defaultPageSize, stickyHeader, scrollMaxHeight }: DataTableProps<T>) => {
 	return (
 		<div className="TurboTableApp">
 			{data && (
@@ -14,6 +14,8 @@ const App = <T,>({ data, fields, selectable, onSelectionChange, localStorageKey,
 					onSelectionChange={onSelectionChange}
 					localStorageKey={localStorageKey}
 					defaultPageSize={defaultPageSize}
+					stickyHeader={stickyHeader}
+					scrollMaxHeight={scrollMaxHeight}
 				/>
 			)}
 		</div>

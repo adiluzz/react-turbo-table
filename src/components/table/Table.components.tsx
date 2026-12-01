@@ -1,6 +1,19 @@
 import { Box, TableCell, TableRow, Typography } from "@mui/material";
-import { styled } from "@mui/material/styles";
+import { styled, Theme } from "@mui/material/styles";
 import { Clickable } from "../common/classes.const";
+import { PinSide } from "./columnPinning";
+
+function solidHeaderBackground(theme: Theme): string {
+    return theme.palette.mode === 'dark'
+        ? theme.palette.grey[800]
+        : theme.palette.grey[50];
+}
+
+function pinAxis(side: PinSide | undefined, offset: number | undefined): Record<string, number> {
+    if (side === 'left') return { left: offset ?? 0 };
+    if (side === 'right') return { right: offset ?? 0 };
+    return {};
+}
 
 export const TableOverflowContainer = styled(Box, {
     shouldForwardProp: (prop) => prop !== '$isNested',
@@ -27,8 +40,8 @@ export const TableOverflowContainer = styled(Box, {
 export const TableRowWrapper = TableRow;
 
 export const TableDetail = styled(TableCell, {
-    shouldForwardProp: (prop) => prop !== '$width' && prop !== '$isCheckbox',
-})<{ $width?: number; $isCheckbox?: boolean }>(({ $width, $isCheckbox, theme }) => ({
+    shouldForwardProp: (prop) => prop !== '$width' && prop !== '$isCheckbox' && prop !== '$pin' && prop !== '$pinOffset',
+})<{ $width?: number; $isCheckbox?: boolean; $pin?: PinSide; $pinOffset?: number }>(({ $width, $isCheckbox, $pin, $pinOffset, theme }) => ({
     ...($isCheckbox ? {
         paddingTop: theme.spacing(1),
         paddingBottom: theme.spacing(1),
@@ -66,6 +79,17 @@ export const TableDetail = styled(TableCell, {
     '&.checkbox-cell + .MuiTableCell-root': {
         paddingLeft: '0 !important',
     },
+    // Pinned body cells stay opaque so scrolling cells do not show through.
+    ...($pin ? {
+        position: 'sticky',
+        zIndex: 2,
+        backgroundColor: theme.palette.background.default,
+        ...pinAxis($pin, $pinOffset),
+        '.MuiTableRow-root:hover > &': {
+            backgroundColor: theme.palette.background.default,
+            backgroundImage: `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})`,
+        },
+    } : {}),
 }));
 
 export const FullWidthTableDetail = styled(TableCell)(({ theme }) => ({
@@ -104,16 +128,15 @@ export const TableWrapper = styled(Box)({
 });
 
 export const TableHeaderWrapper = styled(TableCell, {
-    shouldForwardProp: (prop) => prop !== '$draggable' && prop !== '$width' && prop !== '$isCheckbox',
-})<{ $draggable: boolean; $width?: number; $isCheckbox?: boolean }>(({ $draggable, $width, $isCheckbox, theme }) => {
+    shouldForwardProp: (prop) => prop !== '$draggable' && prop !== '$width' && prop !== '$isCheckbox' && prop !== '$pin' && prop !== '$pinOffset' && prop !== '$stickyTop',
+})<{ $draggable: boolean; $width?: number; $isCheckbox?: boolean; $pin?: PinSide; $pinOffset?: number; $stickyTop?: boolean }>(({ $draggable, $width, $isCheckbox, $pin, $pinOffset, $stickyTop, theme }) => {
+    const headerBackground = solidHeaderBackground(theme);
     return {
         // Keep header on one line so width is determined by longest content (header or cell)
         whiteSpace: 'nowrap',
         cursor: $draggable ? 'grab' : 'default',
         fontWeight: 600,
-        backgroundColor: theme.palette.mode === 'dark'
-            ? theme.palette.grey[800]
-            : theme.palette.grey[50],
+        backgroundColor: headerBackground,
         color: theme.palette.text.primary,
         fontSize: '0.875rem',
         ...($isCheckbox ? {
@@ -144,6 +167,14 @@ export const TableHeaderWrapper = styled(TableCell, {
                 paddingRight: theme.spacing(3),
             },
         }),
+        // Pinned headers stick on both axes. Unpinned headers stick vertically only when asked.
+        ...(($pin || $stickyTop) ? {
+            position: 'sticky',
+            top: 0,
+            zIndex: $pin ? 4 : 3,
+            backgroundColor: headerBackground,
+            ...pinAxis($pin, $pinOffset),
+        } : {}),
         '&:hover': {
             backgroundColor: theme.palette.mode === 'dark'
                 ? theme.palette.grey[700]

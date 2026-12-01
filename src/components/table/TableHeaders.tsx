@@ -5,6 +5,7 @@ import { Checkbox, TableRow } from '@mui/material';
 import { useMemo } from 'react';
 import { BaseRow, SortDirection } from '../data_table/DataTable.interface';
 import { getAllRowIdsFromGroup } from '../data_table/DataTable.utils';
+import { PinLayout } from './columnPinning';
 import { TableHeaderIconWrapper, TableHeaderTextWrapper, TableHeaderWrapper } from './Table.components';
 import { useTableContext } from './Table.context';
 
@@ -14,9 +15,10 @@ type TableHeadersProps<T> = {
     onRowSelectionChange?: (rowId: string, selected: boolean) => void;
     onGroupSelectionChange?: (groupRow: BaseRow<T>, selected: boolean) => void;
     onSortChange?: (field: string, direction: SortDirection | undefined) => void;
+    pinLayout?: PinLayout;
 };
 
-const TableHeaders = <T,>({ selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange }: TableHeadersProps<T>) => {
+const TableHeaders = <T,>({ selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pinLayout }: TableHeadersProps<T>) => {
     const ctx = useTableContext<T>();
     // Recursively sort nested groups when sort field matches nested group field
     const sortNestedGroups = (data: BaseRow<T>[], sortField: keyof T | string, sortDirection: SortDirection): BaseRow<T>[] => {
@@ -162,12 +164,17 @@ const TableHeaders = <T,>({ selectable, selectedIds, onRowSelectionChange, onGro
         });
     };
 
+    const checkboxPinned = !!pinLayout?.pinCheckbox;
     return <TableRow key={'table-headers'}>
         {selectable && (
             <TableHeaderWrapper 
                 $draggable={false}
                 $isCheckbox={true}
                 className="checkbox-cell"
+                $width={checkboxPinned ? 50 : undefined}
+                $pin={checkboxPinned ? 'left' : undefined}
+                $pinOffset={checkboxPinned ? 0 : undefined}
+                $stickyTop={!!pinLayout?.stickyHeader || checkboxPinned}
             >
                 <Checkbox
                     checked={allSelected}
@@ -177,15 +184,23 @@ const TableHeaders = <T,>({ selectable, selectedIds, onRowSelectionChange, onGro
                 />
             </TableHeaderWrapper>
         )}
-        {ctx?.columns && ctx?.columns.map((field, index) => (
+        {ctx?.columns && ctx?.columns.map((field, index) => {
+            const fieldKey = String(field.key);
+            const pin = pinLayout?.offsets[fieldKey];
+            const measureCell = !!pinLayout?.measure && field.width == null && !!pin;
+            return (
             <TableHeaderWrapper
                 draggable={field.groupable}
                 onDragStart={(ev) => {
                     return ev.dataTransfer.setData("text", field.key as string);
                 }}
-                key={String(field.key)}
+                key={fieldKey}
                 $draggable={!!field.groupable}
                 $width={field.width}
+                $pin={pin?.side}
+                $pinOffset={pin?.offset}
+                $stickyTop={!!pinLayout?.stickyHeader || !!pin}
+                data-col-key={measureCell ? fieldKey : undefined}
                 sx={selectable && index === 0 ? { paddingLeft: '0 !important' } : undefined}
             >
                 <TableHeaderTextWrapper>
@@ -244,7 +259,8 @@ const TableHeaders = <T,>({ selectable, selectedIds, onRowSelectionChange, onGro
                     </TableHeaderIconWrapper>
                 }
             </TableHeaderWrapper>
-        ))}
+            );
+        })}
     </TableRow>
 }
 

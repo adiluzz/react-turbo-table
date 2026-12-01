@@ -25,12 +25,13 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 			searchable: field.searchable,
 			filterable: field.filterable,
 			width: field.width,
+			pinned: field.pinned,
 		});
 	}).join('|');
 };
 
 
-const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, defaultPageSize }: DataTableProps<T>) => {
+const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, defaultPageSize, stickyHeader = false, scrollMaxHeight }: DataTableProps<T>) => {
 	// Load initial state from localStorage if key is provided
 	const savedState = useMemo(() => {
 		if (localStorageKey) {
@@ -371,6 +372,8 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 					onSortChange={handleSortChange}
 					pageSize={pageSize}
 					setPageSize={setPageSize}
+					stickyHeader={stickyHeader}
+					scrollMaxHeight={scrollMaxHeight}
 				/>
 			}
 		</DataTableContext.Provider>
