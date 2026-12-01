@@ -21,6 +21,9 @@ type DataTableState<T = Record<string, never>> = {
     selectedFilters?: FilterResult[];
     setSelectedFilters: React.Dispatch<React.SetStateAction<FilterResult[] | undefined>>;
     getHeader: (property: string) => TableField<T> | undefined;
+    /** Group paths that are expanded. Empty means every group is collapsed. */
+    expandedGroupPaths: ReadonlySet<string>;
+    toggleExpandedGroup: (groupPath: string) => void;
 }
 
 const DataTableContext = createContext<DataTableState<unknown> | null>(null);

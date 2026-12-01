@@ -10,7 +10,7 @@ import { BottomPanelWrapper } from "./DataTable.components";
 import DataTableContext from './DataTable.context';
 import { BaseRow, DataTableProps, Grouping, TableField } from './DataTable.interface';
 import { defaultPageSizeOptions } from './DataTable.const';
-import { getAllRowIdsFromGroup, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, saveTableStateToLocalStorage } from './DataTable.utils';
+import { collectGroupPaths, getAllRowIdsFromGroup, getSavedExpandedGroupPaths, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, saveTableStateToLocalStorage, warnPersistExpandedGroupsWithoutKey, type SavedTableState } from './DataTable.utils';
 
 // Create a stable reference for fields by comparing only non-function properties
 // This prevents infinite loops when renderComponent functions are new references
@@ -31,7 +31,7 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 };
 
 
-const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, defaultPageSize, stickyHeader = false, scrollMaxHeight }: DataTableProps<T>) => {
+const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, defaultPageSize, stickyHeader = false, scrollMaxHeight }: DataTableProps<T>) => {
 	// Load initial state from localStorage if key is provided
 	const savedState = useMemo(() => {
 		if (localStorageKey) {
@@ -53,6 +53,12 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(
 		new Set(savedState?.selectedIds || [])
 	);
+	// Paths stay in memory for this mount even when persistence is off, so toggling works.
+	// Only a saved list is restored when the caller opts in and a storage key exists.
+	const [expandedGroupPaths, setExpandedGroupPaths] = useState<Set<string>>(() => {
+		if (!persistExpandedGroups || !localStorageKey) return new Set();
+		return new Set(getSavedExpandedGroupPaths(savedState));
+	});
 
 	const [pageSize, setPageSize] = useState<number>(() =>
 		getValidPageSize(defaultPageSize, defaultPageSizeOptions, defaultPageSizeOptions[0])
@@ -199,6 +205,37 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 		return columns?.find(col => col.key === property);
 	}
 
+	useEffect(() => {
+		if (persistExpandedGroups && !localStorageKey) {
+			warnPersistExpandedGroupsWithoutKey();
+		}
+	}, [persistExpandedGroups, localStorageKey]);
+
+	const toggleExpandedGroup = useCallback((groupPath: string) => {
+		setExpandedGroupPaths(prev => {
+			const next = new Set(prev);
+			if (next.has(groupPath)) {
+				next.delete(groupPath);
+			} else {
+				next.add(groupPath);
+			}
+			return next;
+		});
+	}, []);
+
+	// Group paths include the grouping columns, so a new grouping makes every saved path meaningless.
+	const groupingsIdentity = tableGroupings?.map(group => String(group)).join('\u001f') ?? '';
+	const groupingsIdentityRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (groupingsIdentityRef.current === null) {
+			groupingsIdentityRef.current = groupingsIdentity;
+			return;
+		}
+		if (groupingsIdentityRef.current === groupingsIdentity) return;
+		groupingsIdentityRef.current = groupingsIdentity;
+		setExpandedGroupPaths(prev => (prev.size === 0 ? prev : new Set()));
+	}, [groupingsIdentity]);
+
 	// Handle row selection change
 	const handleRowSelectionChange = useCallback((rowId: string, selected: boolean) => {
 		setSelectedIds(prev => {
@@ -275,18 +312,29 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 	// Debounced save to localStorage - only save once after all changes settle
 	const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 	const prevStateRef = useRef<string>('');
+	const tableDataRef = useRef(tableData);
+	tableDataRef.current = tableData;
+	const expandedGroupPathsRef = useRef(expandedGroupPaths);
+	expandedGroupPathsRef.current = expandedGroupPaths;
+	// Empty when persistence is off so toggling a group does not rewrite localStorage.
+	const expandedGroupPathsKey = persistExpandedGroups
+		? JSON.stringify(Array.from(expandedGroupPaths).sort())
+		: '';
 	
 	useEffect(() => {
 		if (!localStorageKey) return;
 
-		// Serialize current state for comparison
-		const currentStateStr = JSON.stringify({
+		const buildStateSignature = (expandedKey: string) => JSON.stringify({
 			tableGroupings: tableGroupings ? tableGroupings.map(g => String(g)).sort().join(',') : '',
 			searchTerm: searchTerm || '',
 			selectedFilters: selectedFilters ? JSON.stringify(selectedFilters.sort((a, b) => a.property.localeCompare(b.property) || a.value.localeCompare(b.value))) : '',
 			selectedIds: selectedIds.size > 0 ? Array.from(selectedIds).sort().join(',') : '',
 			sortState: sortState ? `${sortState.field}:${sortState.direction}` : '',
+			expandedGroupPaths: expandedKey,
 		});
+
+		// Serialize current state for comparison
+		const currentStateStr = buildStateSignature(expandedGroupPathsKey);
 
 		// Only save if state actually changed
 		if (currentStateStr === prevStateRef.current) {
@@ -302,7 +350,8 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 
 		// Debounce the save by 300ms to batch multiple rapid changes
 		saveTimeoutRef.current = setTimeout(() => {
-			const stateToSave = {
+			let expandedKeyForSignature = expandedGroupPathsKey;
+			const stateToSave: SavedTableState = {
 				tableGroupings: tableGroupings ? tableGroupings.map(g => String(g)) : undefined,
 				searchTerm: searchTerm || undefined,
 				selectedFilters: selectedFilters || undefined,
@@ -310,6 +359,33 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 				sortState: sortState || undefined,
 			};
 
+			// Read the latest groups. Filters and search may have landed after this save was scheduled.
+			// Drop paths that are no longer in the tree so the next mount does not restore them.
+			if (persistExpandedGroups) {
+				const latestData = tableDataRef.current;
+				const existingPaths = latestData ? collectGroupPaths(latestData) : null;
+				const pathsToSave = existingPaths
+					? pruneExpandedGroupPaths(expandedGroupPathsRef.current, existingPaths)
+					: Array.from(expandedGroupPathsRef.current).sort();
+				stateToSave.expandedGroupPaths = pathsToSave;
+				expandedKeyForSignature = JSON.stringify(pathsToSave);
+				if (existingPaths) {
+					setExpandedGroupPaths(prev => {
+						let changed = false;
+						prev.forEach(path => {
+							if (!existingPaths.has(path)) changed = true;
+						});
+						if (!changed) return prev;
+						const next = new Set<string>();
+						prev.forEach(path => {
+							if (existingPaths.has(path)) next.add(path);
+						});
+						return next;
+					});
+				}
+			}
+
+			prevStateRef.current = buildStateSignature(expandedKeyForSignature);
 			saveTableStateToLocalStorage(localStorageKey, stateToSave);
 		}, 300);
 
@@ -319,7 +395,7 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 				clearTimeout(saveTimeoutRef.current);
 			}
 		};
-	}, [localStorageKey, tableGroupings, searchTerm, selectedFilters, selectedIds, sortState]);
+	}, [localStorageKey, persistExpandedGroups, tableGroupings, searchTerm, selectedFilters, selectedIds, sortState, expandedGroupPathsKey]);
 
 	return (
 		<DataTableContext.Provider
@@ -336,7 +412,9 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 				setFilterPanelState,
 				selectedFilters,
 				setSelectedFilters,
-				getHeader: getHeader as (property: string) => TableField<unknown> | undefined
+				getHeader: getHeader as (property: string) => TableField<unknown> | undefined,
+				expandedGroupPaths,
+				toggleExpandedGroup,
 			}}
 		>
 			{

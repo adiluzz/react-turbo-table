@@ -1,5 +1,5 @@
 import { Box, Checkbox } from "@mui/material";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Collapsible } from "../common/Collapsible";
 import ConditionalArrow from "../common/ConditionalArrow";
 import { useDataTableContext } from "../data_table/DataTable.context";
@@ -27,8 +27,9 @@ type GroupedTableRowProps<T> = {
 
 const GroupedTableRow = <T,>(
     { row, value, depth, fields, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, pageSize, setPageSize, pinCheckbox = false }: GroupedTableRowProps<T>) => {
-    const [open, setOpen] = useState<boolean>(false);
     const ctx = useDataTableContext();
+    const groupPath = row.groupPath;
+    const open = !!(groupPath && ctx?.expandedGroupPaths?.has(groupPath));
 
     // Calculate selection state for this group - optimized with single pass
     const { allSelected, someSelected } = useMemo(() => {
@@ -97,7 +98,9 @@ const GroupedTableRow = <T,>(
     return <>
         <TableRowWrapper
             onClick={() => {
-                setOpen(!open);
+                if (groupPath) {
+                    ctx?.toggleExpandedGroup(groupPath);
+                }
             }}
             sx={{
                 cursor: 'pointer',

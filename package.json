@@ -1,6 +1,6 @@
 {
   "name": "react-turbo-table",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "A fast, feature-rich React table component with grouping, sorting, filtering, pagination, optional pinned columns, and an optional sticky header. Built with Material UI.",
   "type": "module",
   "license": "MIT",

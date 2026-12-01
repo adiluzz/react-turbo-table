@@ -209,7 +209,7 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
                                 depth={depth}
                                 row={row}
                                 fields={[...fields]}
-                                key={row.id}
+                                key={row.groupPath || row.id}
                                 selectable={selectable}
                                 selectedIds={selectedIds}
                                 onRowSelectionChange={onRowSelectionChange}

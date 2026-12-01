@@ -198,16 +198,17 @@ There are more examples in the src/examples directory.
 
 ## Props
 
-This table currently has 8 props:
+This table currently has 9 props:
 
 1. <code>data</code> - your data.
 2. <code>fields</code> - your fields. This where most of the configuration is made.
 3. <code>selectable</code> - `boolean` (optional) - Enables row selection. When `true`, adds a checkbox column as the first column.
 4. <code>onSelectionChange</code> - `(selectedIds: string[]) => void` (optional) - Callback function that is called whenever the selection changes. Receives an array of selected row IDs.
-5. <code>localStorageKey</code> - `string` (optional) - If provided, table state (groupings, search, filters, selection, sort) is saved to and restored from localStorage under this key.
-6. <code>defaultPageSize</code> - `number` (optional) - Default rows per page. Must be one of the table page size options (10, 25, 50, 100). If the value is not in this list, a console error is logged and the first option (10) is used; the table still renders.
-7. <code>stickyHeader</code> - `boolean` (optional, default `false`) - Keeps the header row visible while the table body scrolls inside the table. Off unless you set it.
-8. <code>scrollMaxHeight</code> - `number | string` (optional) - Max height of that scroll container. A number is pixels (`480` → `480px`). A string is used as CSS (`"50vh"`, `"calc(100vh - 240px)"`). Applied only when `stickyHeader` is `true` or a column is pinned. If you omit it in that mode, the table uses `calc(100vh - 240px)`.
+5. <code>localStorageKey</code> - `string` (optional) - If provided, table state (groupings, search, filters, selection, sort, and expanded groups when `persistExpandedGroups` is set) is saved to and restored from localStorage under this key.
+6. <code>persistExpandedGroups</code> - `boolean` (optional, default `false`) - Remembers which group rows are expanded. Off unless set, so every group still starts collapsed on each mount. Persists only when `localStorageKey` is also set. If the flag is true and that key is missing, the table warns once and keeps expand/collapse in memory for the mount. Stored as `expandedGroupPaths` on the same localStorage object. A path is `field=value` segments joined by a unit separator, so the same value under different parents stays distinct. Older saves without this field stay fully collapsed. Changing the grouping columns clears the saved paths.
+7. <code>defaultPageSize</code> - `number` (optional) - Default rows per page. Must be one of the table page size options (10, 25, 50, 100). If the value is not in this list, a console error is logged and the first option (10) is used; the table still renders.
+8. <code>stickyHeader</code> - `boolean` (optional, default `false`) - Keeps the header row visible while the table body scrolls inside the table. Off unless you set it.
+9. <code>scrollMaxHeight</code> - `number | string` (optional) - Max height of that scroll container. A number is pixels (`480` → `480px`). A string is used as CSS (`"50vh"`, `"calc(100vh - 240px)"`). Applied only when `stickyHeader` is `true` or a column is pinned. If you omit it in that mode, the table uses `calc(100vh - 240px)`.
 
 ### Row Selection
 

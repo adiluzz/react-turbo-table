@@ -12,7 +12,76 @@ export type SavedTableState = {
         field: string;
         direction: SortDirection;
     };
+    /**
+     * Expanded group paths. Each path is `${field}=${value}` segments joined by a unit separator.
+     * Omitted on older saves, which means every group is collapsed.
+     */
+    expandedGroupPaths?: string[];
 };
+
+/** Joins group-path segments. Unit separator so values can contain ordinary punctuation. */
+export const GROUP_PATH_SEPARATOR = '\u001f';
+
+let didWarnPersistExpandedGroupsWithoutKey = false;
+
+/**
+ * Warn once per page when expanded groups were asked to persist without a storage key.
+ */
+export function warnPersistExpandedGroupsWithoutKey(): void {
+    if (didWarnPersistExpandedGroupsWithoutKey) return;
+    didWarnPersistExpandedGroupsWithoutKey = true;
+    console.warn(
+        '[react-turbo-table] persistExpandedGroups is true but localStorageKey is not set. Expanded groups will not be persisted.'
+    );
+}
+
+export function buildGroupPath(parentPath: string | undefined, groupField: unknown, value: string): string {
+    const segment = `${String(groupField)}=${value}`;
+    return parentPath ? `${parentPath}${GROUP_PATH_SEPARATOR}${segment}` : segment;
+}
+
+/**
+ * Paths saved in localStorage. Missing or invalid data means no groups are expanded.
+ */
+export function getSavedExpandedGroupPaths(saved: SavedTableState | null | undefined): string[] {
+    const value = saved?.expandedGroupPaths;
+    if (!Array.isArray(value)) return [];
+    return value.filter((path): path is string => typeof path === 'string');
+}
+
+/**
+ * Every group path in the current grouped tree, including groups hidden by collapse.
+ */
+export function collectGroupPaths<T>(rows: readonly BaseRow<T>[] | undefined): Set<string> {
+    const paths = new Set<string>();
+    if (!rows) return paths;
+    const walk = (list: readonly BaseRow<T>[]) => {
+        for (let i = 0; i < list.length; i++) {
+            const row = list[i];
+            if (row.groupedBy && row.groupPath) {
+                paths.add(row.groupPath);
+            }
+            if (row.groupedData && row.groupedData.length > 0) {
+                walk(row.groupedData);
+            }
+        }
+    };
+    walk(rows);
+    return paths;
+}
+
+/**
+ * Keep expanded paths that still match a group in the current tree.
+ * Returned list is sorted so the saved payload stays stable.
+ */
+export function pruneExpandedGroupPaths(expanded: Iterable<string>, existing: ReadonlySet<string>): string[] {
+    const kept: string[] = [];
+    for (const path of expanded) {
+        if (existing.has(path)) kept.push(path);
+    }
+    kept.sort();
+    return kept;
+}
 
 /**
  * Returns a valid page size. If the value is not in the allowed options, logs a console error and returns the fallback.
@@ -56,7 +125,8 @@ export function groupData<T>(
     field: Grouping<T>[], 
     groupingCount: number = 0,
     sortField?: keyof T | string,
-    sortDirection?: 'asc' | 'desc'
+    sortDirection?: 'asc' | 'desc',
+    parentPath?: string,
 ): BaseRow<T>[] {
     const dataByKey = data.reduce((prev, cur) => {
         const curField = cur[field[groupingCount] as keyof BaseRow<T>];
@@ -81,10 +151,11 @@ export function groupData<T>(
     for (const key in dataByKey) {
         if (Object.prototype.hasOwnProperty.call(dataByKey, key)) {
             const element = dataByKey[key];
+            const groupPath = buildGroupPath(parentPath, currentGroupField, key);
             // Recursively group nested levels - this will also sort nested groups
             // The recursive call will sort at the nested level if sortField matches that level's grouping field
             const groupedData: BaseRow<T>[] = groupingCount + 1 < field.length 
-                ? groupData(element, field, groupingCount + 1, sortField, sortDirection) 
+                ? groupData(element, field, groupingCount + 1, sortField, sortDirection, groupPath) 
                 : element;
 
             newTableData.push({
@@ -93,6 +164,7 @@ export function groupData<T>(
                     value: key,
                 },
                 groupedData,
+                groupPath,
                 id: key
             } as unknown as BaseRow<T>);
         }

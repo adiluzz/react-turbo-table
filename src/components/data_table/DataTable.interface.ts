@@ -22,6 +22,13 @@ export type DataTableProps<T> = {
     selectable?: boolean;
     onSelectionChange?: (selectedIds: string[]) => void;
     localStorageKey?: string; // If provided, table state will be saved to and loaded from localStorage
+    /**
+     * Remember which group rows are expanded across mounts.
+     * Default false: every group starts collapsed, including after remount.
+     * Saved only when `localStorageKey` is also set. If this is true and that key
+     * is missing, a warning is logged once and expand/collapse stays in memory for this mount.
+     */
+    persistExpandedGroups?: boolean;
     /** Default rows per page. Must be one of the table page size options (e.g. 10, 25, 50, 100). If invalid, a console error is logged and the first option is used. */
     defaultPageSize?: number;
     /** Stick the header row inside the table scroll container. Off unless set. */
@@ -41,6 +48,11 @@ export type GroupedRow<T> = {
         value: string;
     };
     groupedData?: BaseRow<T>[];
+    /**
+     * Full path for this group: `${field}=${value}` segments joined by a unit separator.
+     * Present on group rows so the same value under different parents stays distinct.
+     */
+    groupPath?: string;
 };
 
 export type NonGroupedRow<T> = {
