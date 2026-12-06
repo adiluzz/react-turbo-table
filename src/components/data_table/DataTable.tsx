@@ -361,15 +361,18 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 
 			// Read the latest groups. Filters and search may have landed after this save was scheduled.
 			// Drop paths that are no longer in the tree so the next mount does not restore them.
+			// Skip pruning when the tree has no groups yet (undefined/empty data while the parent is
+			// still loading) — an empty path set would otherwise wipe restored open groups.
 			if (persistExpandedGroups) {
 				const latestData = tableDataRef.current;
 				const existingPaths = latestData ? collectGroupPaths(latestData) : null;
-				const pathsToSave = existingPaths
+				const canPrune = !!existingPaths && existingPaths.size > 0;
+				const pathsToSave = canPrune
 					? pruneExpandedGroupPaths(expandedGroupPathsRef.current, existingPaths)
 					: Array.from(expandedGroupPathsRef.current).sort();
 				stateToSave.expandedGroupPaths = pathsToSave;
 				expandedKeyForSignature = JSON.stringify(pathsToSave);
-				if (existingPaths) {
+				if (canPrune) {
 					setExpandedGroupPaths(prev => {
 						let changed = false;
 						prev.forEach(path => {
