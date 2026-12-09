@@ -79,14 +79,15 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         setTableDataAction(data);
     }, [data, setTableDataAction])
 
-    // Pinning and the sticky header scroll inside the root table only.
-    // Nested group tables keep the previous overflow so they do not add a second scrollbar.
+    // Only the root table owns the scroll container. Nested group tables keep overflow
+    // visible so they reuse that scrollport — but they still get pin offsets so sticky
+    // columns stay pinned while scrolling inside an expanded group.
     const scrollRef = useRef<HTMLDivElement>(null);
-    const rootPinning = !isNestedTable && hasPinnedField(fields);
+    const hasPinning = hasPinnedField(fields);
     const rootSticky = !isNestedTable && stickyHeader;
-    const useScrollContainer = rootPinning || rootSticky;
-    const needsMeasure = rootPinning && pinnedFieldsNeedMeasure(fields);
-    const pinCheckbox = rootPinning && selectable && fields.some((field) => field.pinned === 'left');
+    const useScrollContainer = !isNestedTable && (hasPinning || rootSticky);
+    const needsMeasure = hasPinning && pinnedFieldsNeedMeasure(fields);
+    const pinCheckbox = hasPinning && selectable && fields.some((field) => field.pinned === 'left');
     const pinMeasureKey = useMemo(() => {
         if (!needsMeasure) return '';
         const fieldPart = fields.map((field) => `${String(field.key)}:${field.pinned ?? ''}:${field.width ?? ''}`).join('|');
@@ -95,14 +96,14 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
     }, [needsMeasure, fields, curData, page]);
     const measuredWidths = useMeasuredColumnWidths(needsMeasure, scrollRef, pinMeasureKey);
     const pinLayout = useMemo<PinLayout | undefined>(() => {
-        if (!useScrollContainer) return undefined;
+        if (!hasPinning && !rootSticky) return undefined;
         return {
             stickyHeader: rootSticky,
             pinCheckbox,
             measure: needsMeasure,
-            offsets: rootPinning ? buildPinOffsets(fields, measuredWidths, pinCheckbox) : {},
+            offsets: hasPinning ? buildPinOffsets(fields, measuredWidths, pinCheckbox) : {},
         };
-    }, [useScrollContainer, rootSticky, pinCheckbox, needsMeasure, rootPinning, fields, measuredWidths]);
+    }, [hasPinning, rootSticky, pinCheckbox, needsMeasure, fields, measuredWidths]);
 
     return <TableContext.Provider
         value={{

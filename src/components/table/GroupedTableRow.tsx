@@ -21,7 +21,7 @@ type GroupedTableRowProps<T> = {
     onGroupSelectionChange?: (groupRow: BaseRow<T>, selected: boolean) => void;
     pageSize?: number;
     setPageSize?: React.Dispatch<React.SetStateAction<number>>;
-    /** Pin the checkbox cell when the root table pinned it. Group content stays full width. */
+    /** Pin the checkbox cell when columns are pinned. Group content stays full width. */
     pinCheckbox?: boolean;
 }
 
@@ -95,6 +95,12 @@ const GroupedTableRow = <T,>(
         }
     };
 
+    const columnCount = ctx?.columns?.length || 0;
+    // The root group keeps an empty checkbox cell so its nested table lines up with the root header.
+    // Deeper groups must not add another checkbox cell, or each extra grouping shifts the rows
+    // another checkbox-width away from that sticky header.
+    const nestUnderCheckbox = selectable && depth > 0;
+
     return <>
         <TableRowWrapper
             onClick={() => {
@@ -132,7 +138,7 @@ const GroupedTableRow = <T,>(
                     />
                 </TableDetail>
             )}
-            <FullWidthTableDetail colSpan={ctx?.columns?.length || 0} sx={{ borderLeft: 'none !important', borderRight: 'none !important', borderTop: 'none', borderBottom: '1px solid', borderColor: 'divider', paddingLeft: '0 !important' }}>
+            <FullWidthTableDetail colSpan={columnCount} sx={{ borderLeft: 'none !important', borderRight: 'none !important', borderTop: 'none', borderBottom: '1px solid', borderColor: 'divider', paddingLeft: '0 !important' }}>
                 <GroupedCell>
                     <GroupedIndentation $indentation={depth} />
                     <Box
@@ -172,12 +178,12 @@ const GroupedTableRow = <T,>(
                 height: 'auto',
             },
         }}>
-            {selectable && (
+            {selectable && !nestUnderCheckbox && (
                 <TableDetail key="__select" $width={50} $isCheckbox={true} $pin={pinCheckbox ? 'left' : undefined} $pinOffset={pinCheckbox ? 0 : undefined} sx={{ border: 'none !important', verticalAlign: 'top', height: 'auto' }}>
                     {/* Empty cell to align with checkbox column */}
                 </TableDetail>
             )}
-            <FullWidthTableDetail colSpan={ctx?.columns?.length || 0} sx={{ border: 'none !important', verticalAlign: 'top', height: 'auto' }}>
+            <FullWidthTableDetail colSpan={columnCount + (nestUnderCheckbox ? 1 : 0)} sx={{ border: 'none !important', verticalAlign: 'top', height: 'auto' }}>
                 <Collapsible $open={open}>
                     <Box sx={{ 
                         overflow: 'visible', 

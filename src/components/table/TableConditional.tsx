@@ -14,7 +14,7 @@ type TableConditionalProps<T> = {
     onRowSelectionChange?: (rowId: string, selected: boolean) => void;
     onGroupSelectionChange?: (groupRow: BaseRow<T>, selected: boolean) => void;
     onSortChange?: (field: string, direction: SortDirection | undefined) => void;
-    /** Set when the root table is scrolling for a sticky header or pinned columns. */
+    /** Pin/sticky layout for this table. Nested group tables reuse the root scrollport. */
     pinLayout?: PinLayout;
 };
 
