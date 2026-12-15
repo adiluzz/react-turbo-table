@@ -5,6 +5,7 @@ import ConditionalArrow from "../common/ConditionalArrow";
 import { useDataTableContext } from "../data_table/DataTable.context";
 import { BaseRow, GroupedRow, TableField } from "../data_table/DataTable.interface";
 import { getAllRowIdsFromGroup, numberWithCommas } from "../data_table/DataTable.utils";
+import { PIN_CHECKBOX_WIDTH } from "./columnPinning";
 import Table from "./Table";
 import { FullWidthTableDetail, GroupedCell, GroupedIndentation, TableDetail, TableRowWrapper } from "./Table.components";
 
@@ -139,7 +140,7 @@ const GroupedTableRow = <T,>(
                 </TableDetail>
             )}
             <FullWidthTableDetail colSpan={columnCount} sx={{ borderLeft: 'none !important', borderRight: 'none !important', borderTop: 'none', borderBottom: '1px solid', borderColor: 'divider', paddingLeft: '0 !important' }}>
-                <GroupedCell>
+                <GroupedCell $stickyLeft={pinCheckbox ? PIN_CHECKBOX_WIDTH : 0}>
                     <GroupedIndentation $indentation={depth} />
                     <Box
                         component="div"

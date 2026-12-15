@@ -101,7 +101,9 @@ export const FullWidthTableDetail = styled(TableCell)(({ theme }) => ({
     borderBottom: `1px solid ${theme.palette.divider}`,
 }));
 
-export const GroupedCell = styled(Box)(({ theme }) => ({
+export const GroupedCell = styled(Box, {
+    shouldForwardProp: (prop) => prop !== '$stickyLeft',
+})<{ $stickyLeft?: number }>(({ theme, $stickyLeft }) => ({
     padding: theme.spacing(1.5, 2),
     display: 'flex',
     alignItems: 'center',
@@ -109,6 +111,16 @@ export const GroupedCell = styled(Box)(({ theme }) => ({
     backgroundColor: 'transparent',
     minHeight: '48px',
     boxSizing: 'border-box',
+    // The group label lives in a colspan cell that is as wide as the table.
+    // Shrink-wrap it and stick it to the scrollport so horizontal scroll keeps
+    // the group name in view. Offset past a pinned checkbox when one is present.
+    ...($stickyLeft !== undefined ? {
+        position: 'sticky',
+        left: $stickyLeft,
+        width: 'max-content',
+        maxWidth: '100%',
+        zIndex: 2,
+    } : {}),
 }));
 
 export const GroupedIndentation = styled(Box, {
