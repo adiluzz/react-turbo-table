@@ -226,6 +226,7 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
                                 pageSize={pageSize}
                                 setPageSize={setPageSize}
                                 pinCheckbox={pinLayout?.pinCheckbox}
+                                hasPinning={hasPinning}
                             />
                         ) : (
                             <TableRowWrapper

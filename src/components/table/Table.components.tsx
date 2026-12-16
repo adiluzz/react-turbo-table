@@ -112,8 +112,9 @@ export const GroupedCell = styled(Box, {
     minHeight: '48px',
     boxSizing: 'border-box',
     // The group label lives in a colspan cell that is as wide as the table.
-    // Shrink-wrap it and stick it to the scrollport so horizontal scroll keeps
-    // the group name in view. Offset past a pinned checkbox when one is present.
+    // When no column is pinned, shrink-wrap it and stick it to the scrollport
+    // so horizontal scroll keeps the group name in view. A pinned column owns
+    // that edge, so the label scrolls with the row instead.
     ...($stickyLeft !== undefined ? {
         position: 'sticky',
         left: $stickyLeft,

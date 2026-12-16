@@ -5,7 +5,6 @@ import ConditionalArrow from "../common/ConditionalArrow";
 import { useDataTableContext } from "../data_table/DataTable.context";
 import { BaseRow, GroupedRow, TableField } from "../data_table/DataTable.interface";
 import { getAllRowIdsFromGroup, numberWithCommas } from "../data_table/DataTable.utils";
-import { PIN_CHECKBOX_WIDTH } from "./columnPinning";
 import Table from "./Table";
 import { FullWidthTableDetail, GroupedCell, GroupedIndentation, TableDetail, TableRowWrapper } from "./Table.components";
 
@@ -24,10 +23,12 @@ type GroupedTableRowProps<T> = {
     setPageSize?: React.Dispatch<React.SetStateAction<number>>;
     /** Pin the checkbox cell when columns are pinned. Group content stays full width. */
     pinCheckbox?: boolean;
+    /** A pinned column owns the scroll edge, so the group label scrolls with the row. */
+    hasPinning?: boolean;
 }
 
 const GroupedTableRow = <T,>(
-    { row, value, depth, fields, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, pageSize, setPageSize, pinCheckbox = false }: GroupedTableRowProps<T>) => {
+    { row, value, depth, fields, selectable, selectedIds, onRowSelectionChange, onGroupSelectionChange, pageSize, setPageSize, pinCheckbox = false, hasPinning = false }: GroupedTableRowProps<T>) => {
     const ctx = useDataTableContext();
     const groupPath = row.groupPath;
     const open = !!(groupPath && ctx?.expandedGroupPaths?.has(groupPath));
@@ -140,7 +141,7 @@ const GroupedTableRow = <T,>(
                 </TableDetail>
             )}
             <FullWidthTableDetail colSpan={columnCount} sx={{ borderLeft: 'none !important', borderRight: 'none !important', borderTop: 'none', borderBottom: '1px solid', borderColor: 'divider', paddingLeft: '0 !important' }}>
-                <GroupedCell $stickyLeft={pinCheckbox ? PIN_CHECKBOX_WIDTH : 0}>
+                <GroupedCell $stickyLeft={hasPinning ? undefined : 0}>
                     <GroupedIndentation $indentation={depth} />
                     <Box
                         component="div"

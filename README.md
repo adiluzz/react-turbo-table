@@ -322,7 +322,7 @@ export function UserTable({ users }: { users: User[] }) {
 - Set `width` when you want a fixed column. If you omit `width`, the table measures the header and body cells and uses that width for the sticky offset. Widths are cached and recomputed when the fields, the current page, or the container width change.
 - With `selectable` and at least one left-pinned column, the checkbox column is also pinned at the far left (50px). A right pin alone does not pin the checkbox.
 - Pinned body cells stay opaque so scrolling cells do not show through. Pinned header cells stick vertically and horizontally. Other header cells stick to the top only when `stickyHeader` is `true`.
-- Grouped tables use one scroll container on the root table only (no second scrollbar in nested groups). Pinned columns keep their sticky offsets in nested group tables, so they stay visible while you scroll an expanded group. Group rows stay full width.
+- Grouped tables use one scroll container on the root table only (no second scrollbar in nested groups). Pinned columns keep their sticky offsets in nested group tables, so they stay visible while you scroll an expanded group. Group rows stay full width. The group label sticks horizontally only when no column is pinned; with a pinned column it scrolls with the row.
 
 Sorting, filtering, grouping, selection, pagination, and the `localStorage` payload are unchanged.
 
