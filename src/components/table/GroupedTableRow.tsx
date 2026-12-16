@@ -185,7 +185,7 @@ const GroupedTableRow = <T,>(
                 </TableDetail>
             )}
             <FullWidthTableDetail colSpan={columnCount + (nestUnderCheckbox ? 1 : 0)} sx={{ border: 'none !important', verticalAlign: 'top', height: 'auto' }}>
-                <Collapsible $open={open}>
+                <Collapsible $open={open} data-group-body="" data-open={open ? "true" : "false"}>
                     <Box sx={{ 
                         overflow: 'visible', 
                         width: '100%', 

@@ -17,12 +17,24 @@ export type SavedTableState = {
      * Omitted on older saves, which means every group is collapsed.
      */
     expandedGroupPaths?: string[];
+    /** Horizontal scroll of the top-level table container. Omitted until persistScroll writes it. */
+    tableScrollLeft?: number;
+    /** Vertical scroll of the top-level table container. Omitted until persistScroll writes it. */
+    tableScrollTop?: number;
 };
 
 /** Joins group-path segments. Unit separator so values can contain ordinary punctuation. */
 export const GROUP_PATH_SEPARATOR = '\u001f';
 
 let didWarnPersistExpandedGroupsWithoutKey = false;
+let didWarnPersistScrollWithoutKey = false;
+
+export type TableScrollPosition = {
+    left: number;
+    top: number;
+};
+
+const rememberedScroll = new Map<string, TableScrollPosition>();
 
 /**
  * Warn once per page when expanded groups were asked to persist without a storage key.
@@ -33,6 +45,68 @@ export function warnPersistExpandedGroupsWithoutKey(): void {
     console.warn(
         '[react-turbo-table] persistExpandedGroups is true but localStorageKey is not set. Expanded groups will not be persisted.'
     );
+}
+
+/**
+ * Warn once per page when scroll was asked to persist without a storage key.
+ */
+export function warnPersistScrollWithoutKey(): void {
+    if (didWarnPersistScrollWithoutKey) return;
+    didWarnPersistScrollWithoutKey = true;
+    console.warn(
+        '[react-turbo-table] persistScroll is true but localStorageKey is not set. Scroll position will not be persisted.'
+    );
+}
+
+export function rememberTableScroll(key: string, position: TableScrollPosition): void {
+    rememberedScroll.set(key, position);
+}
+
+export function getRememberedTableScroll(key: string): TableScrollPosition | undefined {
+    return rememberedScroll.get(key);
+}
+
+/**
+ * Scroll saved beside groupings. Missing values mean there is nothing to restore.
+ */
+export function getSavedTableScroll(saved: SavedTableState | null | undefined): TableScrollPosition | null {
+    if (!saved) return null;
+    const left = saved.tableScrollLeft;
+    const top = saved.tableScrollTop;
+    const hasLeft = typeof left === 'number' && Number.isFinite(left);
+    const hasTop = typeof top === 'number' && Number.isFinite(top);
+    if (!hasLeft && !hasTop) return null;
+    return {
+        left: hasLeft ? left : 0,
+        top: hasTop ? top : 0,
+    };
+}
+
+/**
+ * Write scroll onto the existing localStorage object.
+ * Groupings and other fields already stored under the key are kept.
+ */
+export function saveTableScrollToLocalStorage(key: string, position: TableScrollPosition): void {
+    rememberTableScroll(key, position);
+    const existing = loadTableStateFromLocalStorage(key) ?? {};
+    saveTableStateToLocalStorage(key, {
+        ...existing,
+        tableScrollLeft: position.left,
+        tableScrollTop: position.top,
+    });
+}
+
+/**
+ * Copy the latest scroll onto a full-state save so that save cannot drop it.
+ */
+export function withPreservedTableScroll(key: string, state: SavedTableState): SavedTableState {
+    const position = getRememberedTableScroll(key) ?? getSavedTableScroll(loadTableStateFromLocalStorage(key));
+    if (!position) return state;
+    return {
+        ...state,
+        tableScrollLeft: position.left,
+        tableScrollTop: position.top,
+    };
 }
 
 export function buildGroupPath(parentPath: string | undefined, groupField: unknown, value: string): string {

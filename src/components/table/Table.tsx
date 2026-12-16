@@ -4,6 +4,7 @@ import { defaultPageSizeOptions } from "../data_table/DataTable.const";
 import { BaseRow, TableField, TableProps } from "../data_table/DataTable.interface";
 import Pagination from "../pagination/Pagination";
 import { buildPinOffsets, hasPinnedField, PinLayout, pinnedFieldsNeedMeasure, resolveScrollMaxHeight, useMeasuredColumnWidths } from "./columnPinning";
+import { usePersistTableScroll } from "./persistScroll";
 import GroupedTableRow from "./GroupedTableRow";
 import { TableDetail, TableOverflowContainer, TableRowWrapper } from "./Table.components";
 import { getTableContext } from "./Table.context";
@@ -27,7 +28,7 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 };
 
 
-const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, stickyHeader = false, scrollMaxHeight }: TableProps<T>) => {
+const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, stickyHeader = false, scrollMaxHeight, persistScroll = false, localStorageKey }: TableProps<T>) => {
     const TableContext = getTableContext<T>();
     const [tableData, setTableData] = useState<BaseRow<T>[]>(data);
     const [curData, setCurData] = useState<BaseRow<T>[]>();
@@ -95,6 +96,12 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         return `${fieldPart}#${rowPart}`;
     }, [needsMeasure, fields, curData, page]);
     const measuredWidths = useMeasuredColumnWidths(needsMeasure, scrollRef, pinMeasureKey);
+    usePersistTableScroll({
+        enabled: persistScroll && !isNestedTable,
+        storageKey: localStorageKey,
+        containerRef: scrollRef,
+        fields,
+    });
     const pinLayout = useMemo<PinLayout | undefined>(() => {
         if (!hasPinning && !rootSticky) return undefined;
         return {
@@ -133,6 +140,7 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         >
             <TableOverflowContainer
                 ref={scrollRef}
+                data-turbo-scroll={isNestedTable ? undefined : "root"}
                 $isNested={isNestedTable}
                 sx={isNestedTable
                     ? { overflow: 'visible', width: '100%', margin: 0, padding: 0 }

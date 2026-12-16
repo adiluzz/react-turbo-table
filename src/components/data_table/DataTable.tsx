@@ -10,7 +10,7 @@ import { BottomPanelWrapper } from "./DataTable.components";
 import DataTableContext from './DataTable.context';
 import { BaseRow, DataTableProps, Grouping, TableField } from './DataTable.interface';
 import { defaultPageSizeOptions } from './DataTable.const';
-import { collectGroupPaths, getAllRowIdsFromGroup, getSavedExpandedGroupPaths, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, saveTableStateToLocalStorage, warnPersistExpandedGroupsWithoutKey, type SavedTableState } from './DataTable.utils';
+import { collectGroupPaths, getAllRowIdsFromGroup, getRememberedTableScroll, getSavedExpandedGroupPaths, getSavedTableScroll, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, rememberTableScroll, saveTableStateToLocalStorage, warnPersistExpandedGroupsWithoutKey, warnPersistScrollWithoutKey, withPreservedTableScroll, type SavedTableState } from './DataTable.utils';
 
 // Create a stable reference for fields by comparing only non-function properties
 // This prevents infinite loops when renderComponent functions are new references
@@ -31,7 +31,7 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 };
 
 
-const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, defaultPageSize, stickyHeader = false, scrollMaxHeight }: DataTableProps<T>) => {
+const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, persistScroll = false, defaultPageSize, stickyHeader = false, scrollMaxHeight }: DataTableProps<T>) => {
 	// Load initial state from localStorage if key is provided
 	const savedState = useMemo(() => {
 		if (localStorageKey) {
@@ -59,6 +59,14 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 		if (!persistExpandedGroups || !localStorageKey) return new Set();
 		return new Set(getSavedExpandedGroupPaths(savedState));
 	});
+	const seededScrollKey = useRef<string | null>(null);
+	if (persistScroll && localStorageKey && seededScrollKey.current !== localStorageKey) {
+		seededScrollKey.current = localStorageKey;
+		if (!getRememberedTableScroll(localStorageKey)) {
+			const scroll = getSavedTableScroll(savedState);
+			if (scroll) rememberTableScroll(localStorageKey, scroll);
+		}
+	}
 
 	const [pageSize, setPageSize] = useState<number>(() =>
 		getValidPageSize(defaultPageSize, defaultPageSizeOptions, defaultPageSizeOptions[0])
@@ -210,6 +218,12 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 			warnPersistExpandedGroupsWithoutKey();
 		}
 	}, [persistExpandedGroups, localStorageKey]);
+
+	useEffect(() => {
+		if (persistScroll && !localStorageKey) {
+			warnPersistScrollWithoutKey();
+		}
+	}, [persistScroll, localStorageKey]);
 
 	const toggleExpandedGroup = useCallback((groupPath: string) => {
 		setExpandedGroupPaths(prev => {
@@ -389,7 +403,7 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 			}
 
 			prevStateRef.current = buildStateSignature(expandedKeyForSignature);
-			saveTableStateToLocalStorage(localStorageKey, stateToSave);
+			saveTableStateToLocalStorage(localStorageKey, withPreservedTableScroll(localStorageKey, stateToSave));
 		}, 300);
 
 		// Cleanup timeout on unmount
@@ -455,6 +469,8 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 					setPageSize={setPageSize}
 					stickyHeader={stickyHeader}
 					scrollMaxHeight={scrollMaxHeight}
+					persistScroll={persistScroll}
+					localStorageKey={localStorageKey}
 				/>
 			}
 		</DataTableContext.Provider>

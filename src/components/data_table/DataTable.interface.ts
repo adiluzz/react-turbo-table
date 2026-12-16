@@ -29,6 +29,15 @@ export type DataTableProps<T> = {
      * is missing, a warning is logged once and expand/collapse stays in memory for this mount.
      */
     persistExpandedGroups?: boolean;
+    /**
+     * Remember the top-level table scroll position across mounts.
+     * Default false. Saved only when `localStorageKey` is also set. If this is true
+     * and that key is missing, a warning is logged once and scroll stays in memory
+     * for this mount. Stored as `tableScrollLeft` and `tableScrollTop` on the same
+     * localStorage object as groupings. Nested group tables do not persist scroll.
+     * Window scroll is left to the page.
+     */
+    persistScroll?: boolean;
     /** Default rows per page. Must be one of the table page size options (e.g. 10, 25, 50, 100). If invalid, a console error is logged and the first option is used. */
     defaultPageSize?: number;
     /** Stick the header row inside the table scroll container. Off unless set. */
@@ -88,6 +97,13 @@ export type TableProps<T> = {
     stickyHeader?: boolean;
     /** Scroll-container max height. Ignored on nested group tables and when pinning and sticky header are both off. */
     scrollMaxHeight?: number | string;
+    /**
+     * Persist the root scroll container. Ignored on nested group tables.
+     * Requires `localStorageKey` to write storage. Window scroll is not stored.
+     */
+    persistScroll?: boolean;
+    /** Storage key for the root scroll position. Ignored on nested group tables. */
+    localStorageKey?: string;
 }
 
 export type GroupingHash<T> = {
