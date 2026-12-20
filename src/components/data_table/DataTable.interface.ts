@@ -1,5 +1,11 @@
 export type SortDirection = 'asc' | 'desc';
 
+/** One key in an ordered default sort. Earlier keys win when values compare equal. */
+export type DefaultSort<T = object> = {
+    field: keyof T | string;
+    direction: SortDirection;
+};
+
 // Public API - users work with T directly
 export interface TableField<T = object> {
     key: keyof T | string | number | symbol;
@@ -33,9 +39,12 @@ export type DataTableProps<T> = {
      * Remember the top-level table scroll position across mounts.
      * Default false. Saved only when `localStorageKey` is also set. If this is true
      * and that key is missing, a warning is logged once and scroll stays in memory
-     * for this mount. Stored as `tableScrollLeft` and `tableScrollTop` on the same
-     * localStorage object as groupings. Nested group tables do not persist scroll.
-     * Window scroll is left to the page.
+     * for this mount. Nested group tables do not persist scroll. Restore waits until
+     * layout is idle. User wheel, touch, or drag cancels restore.
+     * When `stickyHeader` is false and no column is pinned, the table still scrolls
+     * horizontally and the page scrolls vertically. That layout stores `tableScrollLeft`
+     * and `pageScrollY`. When `stickyHeader` is true or a column is pinned, the table
+     * container stores `tableScrollLeft` and `tableScrollTop`.
      */
     persistScroll?: boolean;
     /** Default rows per page. Must be one of the table page size options (e.g. 10, 25, 50, 100). If invalid, a console error is logged and the first option is used. */
@@ -48,6 +57,15 @@ export type DataTableProps<T> = {
      * A number is pixels. A string is used as a CSS length.
      */
     scrollMaxHeight?: number | string;
+    /**
+     * Ordered sort applied on first mount when localStorage has no `sortState`.
+     * A saved `sortState` wins over this list. Ungrouped rows use the full key list.
+     * When grouped, groups at each level sort by the keys that match that grouping
+     * field, and leaf rows inside the deepest group use the full key list.
+     * A later header click switches to single-column sort. The multi-key list is
+     * not written to localStorage.
+     */
+    defaultSort?: DefaultSort<T>[];
 };
 
 // Internal types for grouping (not exported in public API)
@@ -98,8 +116,9 @@ export type TableProps<T> = {
     /** Scroll-container max height. Ignored on nested group tables and when pinning and sticky header are both off. */
     scrollMaxHeight?: number | string;
     /**
-     * Persist the root scroll container. Ignored on nested group tables.
-     * Requires `localStorageKey` to write storage. Window scroll is not stored.
+     * Persist the root table scroll. Ignored on nested group tables.
+     * Requires `localStorageKey` to write storage.
+     * Without stickyHeader and pinning, Y is the page. Otherwise Y is the table container.
      */
     persistScroll?: boolean;
     /** Storage key for the root scroll position. Ignored on nested group tables. */

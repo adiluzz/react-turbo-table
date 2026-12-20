@@ -10,16 +10,44 @@ import {
 
 const OPEN_GROUP_MAX_HEIGHT = 9999;
 
+function pageScroller(): HTMLElement {
+    return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+}
+
+export function readPageScrollY(): number {
+    const scroller = pageScroller();
+    if (typeof scroller.scrollTop === "number" && Number.isFinite(scroller.scrollTop)) {
+        return scroller.scrollTop;
+    }
+    return window.scrollY || window.pageYOffset || 0;
+}
+
+export function writePageScrollY(top: number): void {
+    const scroller = pageScroller();
+    scroller.scrollTop = top;
+    if (typeof window.scrollTo === "function") {
+        window.scrollTo(window.scrollX || 0, top);
+    }
+}
+
+export function pageScrollMaxY(): number {
+    const scroller = pageScroller();
+    return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+}
+
 /**
  * Clamp to the scrollport's current range. A saved X from a wider layout
  * must not be applied past the max this container can actually reach.
  */
 export function clampScrollPosition(container: HTMLElement, position: TableScrollPosition): TableScrollPosition {
     const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
-    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    const maxTop = position.page
+        ? pageScrollMaxY()
+        : Math.max(0, container.scrollHeight - container.clientHeight);
     return {
         left: Math.min(maxLeft, Math.max(0, position.left)),
         top: Math.min(maxTop, Math.max(0, position.top)),
+        page: position.page,
     };
 }
 
@@ -79,13 +107,25 @@ type PersistScrollArgs<T> = {
     storageKey?: string;
     containerRef: RefObject<HTMLDivElement>;
     fields: readonly TableField<T>[];
+    /**
+     * True when the table has no inner vertical scroller: stickyHeader is off
+     * and no column is pinned. Horizontal scroll stays on the table; Y is the page.
+     */
+    pageScroll?: boolean;
 };
 
 /**
- * Save and restore the top-level scroll container.
- * Nested tables are not attached. Window scroll is never read or written.
+ * Save and restore the top-level table scroll.
+ * Nested tables are not attached.
+ * Page mode stores table X and window Y. Container mode stores the table's X and Y.
  */
-export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fields }: PersistScrollArgs<T>): void {
+export function usePersistTableScroll<T>({
+    enabled,
+    storageKey,
+    containerRef,
+    fields,
+    pageScroll = false,
+}: PersistScrollArgs<T>): void {
     const fieldsRef = useRef(fields);
     fieldsRef.current = fields;
 
@@ -94,7 +134,18 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
         const container = containerRef.current;
         if (!container) return;
 
-        const saved = getSavedTableScroll(loadTableStateFromLocalStorage(storageKey));
+        const readLive = (): TableScrollPosition => ({
+            left: container.scrollLeft,
+            top: pageScroll ? readPageScrollY() : container.scrollTop,
+            page: pageScroll,
+        });
+
+        const layoutSize = () => ({
+            width: container.scrollWidth,
+            height: pageScroll ? pageScroller().scrollHeight : container.scrollHeight,
+        });
+
+        const saved = getSavedTableScroll(loadTableStateFromLocalStorage(storageKey), pageScroll);
         const savedNeedsRestore = !!saved && (saved.left !== 0 || saved.top !== 0);
         // intent is reapplied when layout changes. Clamp writes storage, but a later
         // larger scrollport in this mount still starts from the position we meant to keep.
@@ -105,7 +156,7 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
         }
         // lastKnown is what pointerdown and unmount write. A link may zero the live
         // scroll before unmount; lastKnown stays at the pre-zero position.
-        const lastKnown: TableScrollPosition = saved ? { ...saved } : { left: 0, top: 0 };
+        const lastKnown: TableScrollPosition = saved ? { ...saved } : { left: 0, top: 0, page: pageScroll };
         let pointerActive = false;
         let pointerMoved = false;
         let dragging = false;
@@ -119,32 +170,35 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
         let settledSize: { width: number; height: number } | null = null;
 
         const writeStored = (position: TableScrollPosition) => {
-            saveTableScrollToLocalStorage(storageKey, position);
+            saveTableScrollToLocalStorage(storageKey, { ...position, page: pageScroll });
         };
 
         const rememberUserPosition = (position: TableScrollPosition) => {
             lastKnown.left = position.left;
             lastKnown.top = position.top;
-            intent = { left: position.left, top: position.top };
-            settledSize = { width: container.scrollWidth, height: container.scrollHeight };
+            lastKnown.page = pageScroll;
+            intent = { left: position.left, top: position.top, page: pageScroll };
+            settledSize = layoutSize();
             writeStored(position);
         };
 
         const applyClamped = (reasonGeneration: number) => {
             if (!intent || stopped || reasonGeneration !== generation) return;
-            const clamped = clampScrollPosition(container, intent);
+            const clamped = clampScrollPosition(container, { ...intent, page: pageScroll });
             applying = true;
             container.scrollLeft = clamped.left;
-            container.scrollTop = clamped.top;
-            const landed: TableScrollPosition = {
-                left: container.scrollLeft,
-                top: container.scrollTop,
-            };
+            if (pageScroll) {
+                writePageScrollY(clamped.top);
+            } else {
+                container.scrollTop = clamped.top;
+            }
+            const landed = readLive();
             applying = false;
             lastKnown.left = landed.left;
             lastKnown.top = landed.top;
+            lastKnown.page = pageScroll;
             writeStored(landed);
-            settledSize = { width: container.scrollWidth, height: container.scrollHeight };
+            settledSize = layoutSize();
         };
 
         const watchUntilIdle = () => {
@@ -159,11 +213,10 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
                 }
                 const ready = pinnedColumnsMeasured(container, fieldsRef.current);
                 const transitioning = groupBodyTransitionRunning(container);
-                const width = container.scrollWidth;
-                const height = container.scrollHeight;
-                const stable = previous !== null && previous.width === width && previous.height === height;
+                const size = layoutSize();
+                const stable = previous !== null && previous.width === size.width && previous.height === size.height;
                 if (!ready || transitioning || !stable) {
-                    previous = ready && !transitioning ? { width, height } : null;
+                    previous = ready && !transitioning ? size : null;
                     frame = requestAnimationFrame(tick);
                     return;
                 }
@@ -178,16 +231,13 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
             generation += 1;
             waiting = false;
             if (frame) cancelAnimationFrame(frame);
-            settledSize = { width: container.scrollWidth, height: container.scrollHeight };
-            rememberUserPosition({ left: container.scrollLeft, top: container.scrollTop });
+            settledSize = layoutSize();
+            rememberUserPosition(readLive());
         };
 
         const onScroll = () => {
             if (applying || waiting) return;
-            const next: TableScrollPosition = {
-                left: container.scrollLeft,
-                top: container.scrollTop,
-            };
+            const next = readLive();
             // A row link can zero the container after pointerdown and before unmount.
             // Scroll events before the pointer actually moves stay out of storage.
             if (pointerActive && !pointerMoved) return;
@@ -201,10 +251,9 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
             dragging = true;
             dragOriginX = event.clientX;
             dragOriginY = event.clientY;
-            const liveLeft = container.scrollLeft;
-            const liveTop = container.scrollTop;
-            if (liveLeft === 0 && liveTop === 0 && (lastKnown.left !== 0 || lastKnown.top !== 0)) return;
-            rememberUserPosition({ left: liveLeft, top: liveTop });
+            const live = readLive();
+            if (live.left === 0 && live.top === 0 && (lastKnown.left !== 0 || lastKnown.top !== 0)) return;
+            rememberUserPosition(live);
         };
 
         const onPointerMove = (event: PointerEvent) => {
@@ -238,15 +287,23 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
         container.addEventListener("pointercancel", onPointerUp);
         container.addEventListener("wheel", onWheel, { passive: true });
         container.addEventListener("touchstart", onTouch, { passive: true });
+        if (pageScroll) {
+            window.addEventListener("scroll", onScroll);
+            window.addEventListener("pointerdown", onPointerDown, true);
+            window.addEventListener("pointermove", onPointerMove);
+            window.addEventListener("pointerup", onPointerUp);
+            window.addEventListener("pointercancel", onPointerUp);
+            window.addEventListener("wheel", onWheel, { passive: true });
+            window.addEventListener("touchstart", onTouch, { passive: true });
+        }
 
         if (intent) watchUntilIdle();
 
         const onLayout = () => {
             observeTable();
             if (stopped || waiting || !intent) return;
-            const width = container.scrollWidth;
-            const height = container.scrollHeight;
-            if (settledSize && settledSize.width === width && settledSize.height === height) return;
+            const size = layoutSize();
+            if (settledSize && settledSize.width === size.width && settledSize.height === size.height) return;
             watchUntilIdle();
         };
 
@@ -263,6 +320,7 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
         };
         observeTable();
         observer?.observe(container);
+        if (pageScroll) observer?.observe(pageScroller());
         const mutations = new MutationObserver(() => {
             onLayout();
         });
@@ -282,10 +340,23 @@ export function usePersistTableScroll<T>({ enabled, storageKey, containerRef, fi
             container.removeEventListener("pointercancel", onPointerUp);
             container.removeEventListener("wheel", onWheel);
             container.removeEventListener("touchstart", onTouch);
+            if (pageScroll) {
+                window.removeEventListener("scroll", onScroll);
+                window.removeEventListener("pointerdown", onPointerDown, true);
+                window.removeEventListener("pointermove", onPointerMove);
+                window.removeEventListener("pointerup", onPointerUp);
+                window.removeEventListener("pointercancel", onPointerUp);
+                window.removeEventListener("wheel", onWheel);
+                window.removeEventListener("touchstart", onTouch);
+            }
             // Write the last position we meant to keep. A row link can zero the live
             // scroll after pointerdown, and a strict-mode remount can unmount before
             // restore runs. Neither of those may replace the stored position with 0.
-            saveTableScrollToLocalStorage(storageKey, { left: lastKnown.left, top: lastKnown.top });
+            saveTableScrollToLocalStorage(storageKey, {
+                left: lastKnown.left,
+                top: lastKnown.top,
+                page: pageScroll,
+            });
         };
-    }, [enabled, storageKey, containerRef]);
+    }, [enabled, storageKey, containerRef, pageScroll]);
 }

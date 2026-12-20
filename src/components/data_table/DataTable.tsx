@@ -8,9 +8,9 @@ import SearchBar from "../search/SearchBar";
 import Table from '../table/Table';
 import { BottomPanelWrapper } from "./DataTable.components";
 import DataTableContext from './DataTable.context';
-import { BaseRow, DataTableProps, Grouping, TableField } from './DataTable.interface';
+import { BaseRow, DataTableProps, DefaultSort, Grouping, TableField } from './DataTable.interface';
 import { defaultPageSizeOptions } from './DataTable.const';
-import { collectGroupPaths, getAllRowIdsFromGroup, getRememberedTableScroll, getSavedExpandedGroupPaths, getSavedTableScroll, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, rememberTableScroll, saveTableStateToLocalStorage, warnPersistExpandedGroupsWithoutKey, warnPersistScrollWithoutKey, withPreservedTableScroll, type SavedTableState } from './DataTable.utils';
+import { collectGroupPaths, getAllRowIdsFromGroup, getRememberedTableScroll, getSavedExpandedGroupPaths, getSavedTableScroll, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, rememberTableScroll, saveTableStateToLocalStorage, sortRowsByKeys, warnPersistExpandedGroupsWithoutKey, warnPersistScrollWithoutKey, withPreservedTableScroll, type SavedTableState } from './DataTable.utils';
 
 // Create a stable reference for fields by comparing only non-function properties
 // This prevents infinite loops when renderComponent functions are new references
@@ -30,8 +30,30 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 	}).join('|');
 };
 
+const applySortMarkers = <T,>(
+	source: TableField<T>[],
+	singleSort: { field: string; direction: 'asc' | 'desc' } | null,
+	keys: DefaultSort<T>[] | undefined,
+) => {
+	if (singleSort) {
+		return source.map(field => {
+			if (String(field.key) === singleSort.field) {
+				return { ...field, sorted: singleSort.direction };
+			}
+			return { ...field, sorted: undefined };
+		});
+	}
+	if (keys && keys.length > 0) {
+		return source.map(field => {
+			const match = keys.find((key) => String(key.field) === String(field.key));
+			return { ...field, sorted: match?.direction };
+		});
+	}
+	return source;
+};
 
-const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, persistScroll = false, defaultPageSize, stickyHeader = false, scrollMaxHeight }: DataTableProps<T>) => {
+
+const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, persistScroll = false, defaultPageSize, stickyHeader = false, scrollMaxHeight, defaultSort }: DataTableProps<T>) => {
 	// Load initial state from localStorage if key is provided
 	const savedState = useMemo(() => {
 		if (localStorageKey) {
@@ -63,7 +85,8 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 	if (persistScroll && localStorageKey && seededScrollKey.current !== localStorageKey) {
 		seededScrollKey.current = localStorageKey;
 		if (!getRememberedTableScroll(localStorageKey)) {
-			const scroll = getSavedTableScroll(savedState);
+			const pageMode = !stickyHeader && !fields.some((field) => field.pinned === "left" || field.pinned === "right");
+			const scroll = getSavedTableScroll(savedState, pageMode);
 			if (scroll) rememberTableScroll(localStorageKey, scroll);
 		}
 	}
@@ -85,21 +108,25 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 		fieldsKeyRef.current = currentFieldsKey;
 	}
 	
+	const defaultSortRef = useRef<DefaultSort<T>[] | undefined>(defaultSort);
+	defaultSortRef.current = defaultSort;
+	const defaultSortKey = defaultSort?.map((key) => `${String(key.field)}:${key.direction}`).join('|') ?? '';
+
 	// Store columns in state, but only update when structure changes (not when function references change)
-	// Apply saved sort state on initial load
+	// Apply saved sort state on initial load. Saved sortState wins over defaultSort.
 	const hasAppliedInitialSort = useRef(false);
 	const initialColumns = useMemo(() => {
-		if (savedState?.sortState && !hasAppliedInitialSort.current) {
+		if (!hasAppliedInitialSort.current) {
 			hasAppliedInitialSort.current = true;
-			return fields.map(field => {
-				if (String(field.key) === savedState.sortState!.field) {
-					return { ...field, sorted: savedState.sortState!.direction };
-				}
-				return { ...field, sorted: undefined };
-			});
+			if (savedState?.sortState) {
+				return applySortMarkers(fields, savedState.sortState, undefined);
+			}
+			if (defaultSort && defaultSort.length > 0) {
+				return applySortMarkers(fields, null, defaultSort);
+			}
 		}
 		return fields;
-	}, [savedState, fields]);
+	}, [savedState, fields, defaultSort]);
 
 	const [columnsState, setColumnsState] = useState<TableField<T>[]>(initialColumns);
 
@@ -111,7 +138,7 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 		savedState?.sortState || null
 	);
 	
-	// Handle sort changes from Table component
+	// Handle sort changes from Table component. A header click is always single-column.
 	const handleSortChange = useCallback((field: string, direction: 'asc' | 'desc' | undefined) => {
 		const newSortState = direction ? { field, direction } : null;
 		sortStateRef.current = newSortState;
@@ -128,15 +155,8 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 
 	// Update columns state only when structure changes, but preserve sort state if the sorted field still exists
 	useEffect(() => {
-		const newColumns = fieldsRef.current.map(field => {
-			// If we had a sort state and this field matches, preserve it
-			if (sortStateRef.current && String(field.key) === sortStateRef.current.field) {
-				return { ...field, sorted: sortStateRef.current.direction };
-			}
-			return { ...field, sorted: undefined };
-		});
-		setColumnsState(newColumns);
-	}, [currentFieldsKey]); // Only update when structure changes
+		setColumnsState(applySortMarkers(fieldsRef.current, sortStateRef.current, sortStateRef.current ? undefined : defaultSortRef.current));
+	}, [currentFieldsKey, defaultSortKey]); // Only update when structure changes
 	
 	// Merge latest renderComponent functions into columns
 	// Use useMemo to prevent creating new array on every render, but always use latest renderComponent
@@ -158,9 +178,18 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 	}, [columnsState]); // Only recalculate when structure changes - fieldsRef.current is accessed inside, always latest
 	
 	// Use fieldsRef.current directly to avoid dependency issues - it's always the latest
-	const tableHasGroupableFields = useMemo(() => hasFields('groupable', fieldsRef.current), [currentFieldsKey]);
-	const tableHasSearchableFields = useMemo(() => hasFields('searchable', fieldsRef.current), [currentFieldsKey]);
-	const tableHasFilterableFields = useMemo(() => hasFields('filterable', fieldsRef.current), [currentFieldsKey]);
+	const tableHasGroupableFields = useMemo(() => {
+		void currentFieldsKey;
+		return hasFields('groupable', fieldsRef.current);
+	}, [currentFieldsKey]);
+	const tableHasSearchableFields = useMemo(() => {
+		void currentFieldsKey;
+		return hasFields('searchable', fieldsRef.current);
+	}, [currentFieldsKey]);
+	const tableHasFilterableFields = useMemo(() => {
+		void currentFieldsKey;
+		return hasFields('filterable', fieldsRef.current);
+	}, [currentFieldsKey]);
 
 	// Convert T[] to BaseRow<T>[] internally for grouping support
 	const convertToBaseRow = useCallback((data: T[]): BaseRow<T>[] => {
@@ -174,6 +203,7 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 		let tableRawData = [...data];
 		const filtersData: Filter[] = [];
 		// Use fieldsRef.current (always has latest) instead of columns to avoid dependency issues
+		void currentFieldsKey;
 		const currentColumns = fieldsRef.current;
 		if (searchTerm && currentColumns) {
 			tableRawData = searchFilter(tableRawData, currentColumns as TableField<unknown>[], searchTerm);
@@ -196,18 +226,19 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 			}
 		}
 		setFilterPanelState(filtersData);
-		
-		// Extract sort state from current columns (always has latest)
-		const sortedColumn = currentColumns?.find(col => col.sorted);
-		const sortField = sortedColumn?.key ? String(sortedColumn.key) : undefined;
-		const sortDirection = sortedColumn?.sorted;
+
+		// Saved or clicked sort is a single column. Otherwise apply defaultSort.
+		const activeSortKeys: DefaultSort<T>[] = sortState
+			? [{ field: sortState.field, direction: sortState.direction }]
+			: (defaultSortRef.current ?? []);
+		void defaultSortKey;
 		
 		if (tableGroupings && tableGroupings.length > 0) {
-			setTableData(groupData(tableRawData, tableGroupings, 0, sortField, sortDirection));
+			setTableData(groupData(tableRawData, tableGroupings, 0, activeSortKeys));
 		} else {
-			setTableData(tableRawData);
+			setTableData(sortRowsByKeys(tableRawData, activeSortKeys));
 		}
-	}, [searchTerm, selectedFilters, tableHasFilterableFields, tableGroupings, currentFieldsKey]);
+	}, [searchTerm, selectedFilters, tableHasFilterableFields, tableGroupings, currentFieldsKey, sortState, defaultSortKey]);
 
 	const getHeader = (property: string): TableField<T> | undefined => {
 		return columns?.find(col => col.key === property);

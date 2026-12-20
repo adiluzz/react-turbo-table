@@ -1,5 +1,5 @@
 import { FilterOption, FilterResult } from "../filter_panel/FilterPanel.interface";
-import { BaseRow, Grouping, GroupingHash, SortDirection, TableField } from "./DataTable.interface";
+import { BaseRow, DefaultSort, Grouping, GroupingHash, SortDirection, TableField } from "./DataTable.interface";
 import { defaultPageSizeOptions } from "./DataTable.const";
 
 // Type for saved table state in localStorage
@@ -19,8 +19,10 @@ export type SavedTableState = {
     expandedGroupPaths?: string[];
     /** Horizontal scroll of the top-level table container. Omitted until persistScroll writes it. */
     tableScrollLeft?: number;
-    /** Vertical scroll of the top-level table container. Omitted until persistScroll writes it. */
+    /** Vertical scroll of the top-level table container. Omitted until persistScroll writes it in container mode. */
     tableScrollTop?: number;
+    /** Vertical scroll of the window/page. Omitted until persistScroll writes it in page mode. */
+    pageScrollY?: number;
 };
 
 /** Joins group-path segments. Unit separator so values can contain ordinary punctuation. */
@@ -32,6 +34,8 @@ let didWarnPersistScrollWithoutKey = false;
 export type TableScrollPosition = {
     left: number;
     top: number;
+    /** True when `top` is window/page Y rather than the table container. */
+    page?: boolean;
 };
 
 const rememberedScroll = new Map<string, TableScrollPosition>();
@@ -68,17 +72,22 @@ export function getRememberedTableScroll(key: string): TableScrollPosition | und
 
 /**
  * Scroll saved beside groupings. Missing values mean there is nothing to restore.
+ * Page mode reads `pageScrollY`; container mode reads `tableScrollTop`.
  */
-export function getSavedTableScroll(saved: SavedTableState | null | undefined): TableScrollPosition | null {
+export function getSavedTableScroll(
+    saved: SavedTableState | null | undefined,
+    pageMode = false,
+): TableScrollPosition | null {
     if (!saved) return null;
     const left = saved.tableScrollLeft;
-    const top = saved.tableScrollTop;
+    const top = pageMode ? saved.pageScrollY : saved.tableScrollTop;
     const hasLeft = typeof left === 'number' && Number.isFinite(left);
     const hasTop = typeof top === 'number' && Number.isFinite(top);
     if (!hasLeft && !hasTop) return null;
     return {
         left: hasLeft ? left : 0,
         top: hasTop ? top : 0,
+        page: pageMode,
     };
 }
 
@@ -89,6 +98,14 @@ export function getSavedTableScroll(saved: SavedTableState | null | undefined): 
 export function saveTableScrollToLocalStorage(key: string, position: TableScrollPosition): void {
     rememberTableScroll(key, position);
     const existing = loadTableStateFromLocalStorage(key) ?? {};
+    if (position.page) {
+        saveTableStateToLocalStorage(key, {
+            ...existing,
+            tableScrollLeft: position.left,
+            pageScrollY: position.top,
+        });
+        return;
+    }
     saveTableStateToLocalStorage(key, {
         ...existing,
         tableScrollLeft: position.left,
@@ -100,8 +117,18 @@ export function saveTableScrollToLocalStorage(key: string, position: TableScroll
  * Copy the latest scroll onto a full-state save so that save cannot drop it.
  */
 export function withPreservedTableScroll(key: string, state: SavedTableState): SavedTableState {
-    const position = getRememberedTableScroll(key) ?? getSavedTableScroll(loadTableStateFromLocalStorage(key));
+    const remembered = getRememberedTableScroll(key);
+    const saved = loadTableStateFromLocalStorage(key);
+    const pageMode = remembered?.page ?? (typeof saved?.pageScrollY === 'number' && typeof saved?.tableScrollTop !== 'number');
+    const position = remembered ?? getSavedTableScroll(saved, pageMode);
     if (!position) return state;
+    if (position.page) {
+        return {
+            ...state,
+            tableScrollLeft: position.left,
+            pageScrollY: position.top,
+        };
+    }
     return {
         ...state,
         tableScrollLeft: position.left,
@@ -194,12 +221,36 @@ function getGroupKey(value: unknown): string {
     return String(value);
 }
 
+function compareSortValues(aValue: unknown, bValue: unknown, direction: SortDirection): number {
+    let ret: number;
+    if (aValue && bValue) {
+        ret = aValue < bValue ? -1 : aValue > bValue ? 1 : 0;
+    } else {
+        ret = aValue ? 1 : bValue ? -1 : 0;
+    }
+    return direction === 'asc' ? ret : -ret;
+}
+
+/** Compare two rows by an ordered key list. The first unequal key decides the order. */
+export function compareBySortKeys<T>(a: BaseRow<T>, b: BaseRow<T>, sortKeys: readonly DefaultSort<T>[]): number {
+    for (let index = 0; index < sortKeys.length; index++) {
+        const key = sortKeys[index];
+        const ret = compareSortValues(a[key.field as keyof BaseRow<T>], b[key.field as keyof BaseRow<T>], key.direction);
+        if (ret !== 0) return ret;
+    }
+    return 0;
+}
+
+export function sortRowsByKeys<T>(rows: BaseRow<T>[], sortKeys: readonly DefaultSort<T>[]): BaseRow<T>[] {
+    if (!sortKeys.length) return rows;
+    return [...rows].sort((a, b) => compareBySortKeys(a, b, sortKeys));
+}
+
 export function groupData<T>(
     data: BaseRow<T>[], 
     field: Grouping<T>[], 
     groupingCount: number = 0,
-    sortField?: keyof T | string,
-    sortDirection?: 'asc' | 'desc',
+    sortKeys?: readonly DefaultSort<T>[],
     parentPath?: string,
 ): BaseRow<T>[] {
     const dataByKey = data.reduce((prev, cur) => {
@@ -219,18 +270,18 @@ export function groupData<T>(
     const currentGroupField = field[groupingCount];
     // Normalize both fields for comparison - handle both string and keyof T types
     const currentGroupFieldStr = String(currentGroupField).trim();
-    const sortFieldStr = sortField ? String(sortField).trim() : '';
-    const isSortingByGroupField = sortFieldStr && sortFieldStr === currentGroupFieldStr;
+    const applyingKeys = (sortKeys ?? []).filter((key) => String(key.field).trim() === currentGroupFieldStr);
+    const leafSortKeys = sortKeys ?? [];
     
     for (const key in dataByKey) {
         if (Object.prototype.hasOwnProperty.call(dataByKey, key)) {
             const element = dataByKey[key];
             const groupPath = buildGroupPath(parentPath, currentGroupField, key);
-            // Recursively group nested levels - this will also sort nested groups
-            // The recursive call will sort at the nested level if sortField matches that level's grouping field
+            // Recursively group nested levels. Leaf rows in the deepest group
+            // are sorted by the full key list.
             const groupedData: BaseRow<T>[] = groupingCount + 1 < field.length 
-                ? groupData(element, field, groupingCount + 1, sortField, sortDirection, groupPath) 
-                : element;
+                ? groupData(element, field, groupingCount + 1, sortKeys, groupPath) 
+                : sortRowsByKeys(element, leafSortKeys);
 
             newTableData.push({
                 groupedBy: {
@@ -244,29 +295,18 @@ export function groupData<T>(
         }
     }
     
-    // Sort groups at this level: if sorting by the current grouped field, sort by group value
-    // Otherwise, sort by group size (default behavior)
-    // Note: Nested groups are already sorted by the recursive call above
+    // Sort groups at this level by the sort keys that match this grouping field.
+    // If none apply, keep the previous default of sorting by group size.
     
     newTableData.sort((a, b) => {
         if (a.groupedData && b.groupedData) {
-            if (isSortingByGroupField && sortDirection) {
-                // Sort by group value when sorting by this grouping field
+            if (applyingKeys.length > 0) {
                 const aValue = a.groupedBy?.value || '';
                 const bValue = b.groupedBy?.value || '';
-                let ret: number;
-                if (aValue < bValue) {
-                    ret = -1;
-                } else if (aValue > bValue) {
-                    ret = 1;
-                } else {
-                    ret = 0;
-                }
-                return sortDirection === 'asc' ? ret : -ret;
-            } else {
-                // Default: sort by group size
-                return b.groupedData.length - a.groupedData.length;
+                return compareSortValues(aValue, bValue, applyingKeys[0].direction);
             }
+            // Default: sort by group size
+            return b.groupedData.length - a.groupedData.length;
         }
         return 0;
     });

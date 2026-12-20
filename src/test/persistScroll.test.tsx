@@ -25,6 +25,8 @@ const fields: TableField<Row>[] = [
     { key: "notes", headerText: "Notes", width: 420 },
 ];
 
+const unpinnedFields: TableField<Row>[] = fields.map((field) => ({ ...field, pinned: undefined }));
+
 const layout = {
     offsetWidth: 96,
     scrollWidth: 2000,
@@ -72,6 +74,47 @@ function seedStorage(scrollLeft = 0, scrollTop = 0) {
     }));
 }
 
+function seedPageStorage(scrollLeft = 0, pageScrollY = 0) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        tableGroupings: ["city", "dept"],
+        expandedGroupPaths: [PARENT_PATH, CHILD_PATH],
+        tableScrollLeft: scrollLeft,
+        pageScrollY,
+    }));
+}
+
+const pageScroll = {
+    y: 0,
+};
+
+function installPageScroll() {
+    pageScroll.y = 0;
+    const scroller = document.documentElement;
+    Object.defineProperty(scroller, "scrollTop", {
+        configurable: true,
+        get() {
+            return pageScroll.y;
+        },
+        set(value: number) {
+            pageScroll.y = value;
+            window.dispatchEvent(new Event("scroll"));
+        },
+    });
+    Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        get() {
+            return pageScroll.y;
+        },
+    });
+    window.scrollTo = ((...args: unknown[]) => {
+        const top = typeof args[0] === "object" && args[0] !== null
+            ? Number((args[0] as ScrollToOptions).top ?? pageScroll.y)
+            : Number(args[1] ?? 0);
+        pageScroll.y = top;
+        window.dispatchEvent(new Event("scroll"));
+    }) as typeof window.scrollTo;
+}
+
 function scrollContainer(): HTMLElement {
     const container = document.querySelector<HTMLElement>('[data-turbo-scroll="root"]');
     if (!container) throw new Error("missing top-level scroll container");
@@ -83,6 +126,34 @@ function mountTable() {
         <DataTable<Row>
             data={rows()}
             fields={fields}
+            localStorageKey={STORAGE_KEY}
+            persistExpandedGroups
+            persistScroll
+            defaultPageSize={100}
+            stickyHeader
+            scrollMaxHeight={240}
+        />
+    );
+}
+
+function mountPageTable() {
+    return render(
+        <DataTable<Row>
+            data={rows()}
+            fields={unpinnedFields}
+            localStorageKey={STORAGE_KEY}
+            persistExpandedGroups
+            persistScroll
+            defaultPageSize={100}
+        />
+    );
+}
+
+function mountStickyTable() {
+    return render(
+        <DataTable<Row>
+            data={rows()}
+            fields={unpinnedFields}
             localStorageKey={STORAGE_KEY}
             persistExpandedGroups
             persistScroll
@@ -112,6 +183,7 @@ describe("persistScroll", () => {
         layout.scrollHeight = 4000;
         layout.clientHeight = 300;
         installLayout();
+        installPageScroll();
     });
 
     afterEach(() => {
@@ -200,5 +272,50 @@ describe("persistScroll", () => {
 
         expect(readStored().tableScrollLeft).toBe(150);
         expect(readStored().tableScrollTop).toBe(60);
+    });
+
+    it("restores table X and window Y when stickyHeader is off and no column is pinned", async () => {
+        seedPageStorage();
+        const first = mountPageTable();
+        await waitFor(() => {
+            expect(scrollContainer()).toBeTruthy();
+        });
+        const container = scrollContainer();
+        container.scrollLeft = 180;
+        document.documentElement.scrollTop = 240;
+        first.unmount();
+
+        pageScroll.y = 0;
+        mountPageTable();
+        await frames(4);
+        await waitFor(() => {
+            const restored = scrollContainer();
+            expect(Math.abs(restored.scrollLeft - 180)).toBeLessThanOrEqual(2);
+            expect(Math.abs(pageScroll.y - 240)).toBeLessThanOrEqual(2);
+        });
+        expect(readStored().tableScrollLeft).toBe(180);
+        expect(readStored().pageScrollY).toBe(240);
+    });
+
+    it("restores container X/Y when stickyHeader is on", async () => {
+        seedStorage();
+        const first = mountStickyTable();
+        await waitFor(() => {
+            expect(scrollContainer()).toBeTruthy();
+        });
+        const container = scrollContainer();
+        container.scrollLeft = 180;
+        container.scrollTop = 240;
+        first.unmount();
+
+        mountStickyTable();
+        await frames(4);
+        await waitFor(() => {
+            const restored = scrollContainer();
+            expect(Math.abs(restored.scrollLeft - 180)).toBeLessThanOrEqual(2);
+            expect(Math.abs(restored.scrollTop - 240)).toBeLessThanOrEqual(2);
+        });
+        expect(readStored().tableScrollTop).toBe(240);
+        expect(readStored().pageScrollY).toBeUndefined();
     });
 });

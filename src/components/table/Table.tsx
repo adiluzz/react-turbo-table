@@ -101,6 +101,7 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         storageKey: localStorageKey,
         containerRef: scrollRef,
         fields,
+        pageScroll: !useScrollContainer,
     });
     const pinLayout = useMemo<PinLayout | undefined>(() => {
         if (!hasPinning && !rootSticky) return undefined;

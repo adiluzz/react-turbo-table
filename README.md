@@ -198,18 +198,19 @@ There are more examples in the src/examples directory.
 
 ## Props
 
-This table currently has 10 props:
+This table currently has 11 props:
 
 1. <code>data</code> - your data.
 2. <code>fields</code> - your fields. This where most of the configuration is made.
 3. <code>selectable</code> - `boolean` (optional) - Enables row selection. When `true`, adds a checkbox column as the first column.
 4. <code>onSelectionChange</code> - `(selectedIds: string[]) => void` (optional) - Callback function that is called whenever the selection changes. Receives an array of selected row IDs.
-5. <code>localStorageKey</code> - `string` (optional) - If provided, table state (groupings, search, filters, selection, sort, expanded groups when `persistExpandedGroups` is set, and scroll when `persistScroll` is set) is saved to and restored from localStorage under this key.
+5. <code>localStorageKey</code> - `string` (optional) - If provided, table state (groupings, search, filters, selection, sort, expanded groups when `persistExpandedGroups` is set, and scroll when `persistScroll` is set) is saved to and restored from localStorage under this key. A saved `sortState` wins over `defaultSort`.
 6. <code>persistExpandedGroups</code> - `boolean` (optional, default `false`) - Remembers which group rows are expanded. Off unless set, so every group still starts collapsed on each mount. Persists only when `localStorageKey` is also set. If the flag is true and that key is missing, the table warns once and keeps expand/collapse in memory for the mount. Stored as `expandedGroupPaths` on the same localStorage object. A path is `field=value` segments joined by a unit separator, so the same value under different parents stays distinct. Older saves without this field stay fully collapsed. Changing the grouping columns clears the saved paths.
-7. <code>persistScroll</code> - `boolean` (optional, default `false`) - Remembers the top-level table's horizontal and vertical scroll. Off unless set. Persists only when `localStorageKey` is also set. If the flag is true and that key is missing, the table warns once and keeps scroll in memory for the mount. Stored as `tableScrollLeft` and `tableScrollTop` on the same localStorage object as groupings. Nested group tables are not stored. Window scroll is left to the page. The saved position is clamped to the container's current max after layout settles.
+7. <code>persistScroll</code> - `boolean` (optional, default `false`) - Remembers the top-level table scroll across mounts. Off unless set. Persists only when `localStorageKey` is also set. If the flag is true and that key is missing, the table warns once and keeps scroll in memory for the mount. Nested group tables are not stored. Restore waits until layout is idle, then clamps to the current max. User wheel, touch, or drag cancels restore. When `stickyHeader` is `false` and no column is pinned, the table still scrolls horizontally and the page scrolls vertically: the saved values are `tableScrollLeft` and `pageScrollY`. When `stickyHeader` is `true` or a column is pinned, the table container stores `tableScrollLeft` and `tableScrollTop`.
 8. <code>defaultPageSize</code> - `number` (optional) - Default rows per page. Must be one of the table page size options (10, 25, 50, 100). If the value is not in this list, a console error is logged and the first option (10) is used; the table still renders.
 9. <code>stickyHeader</code> - `boolean` (optional, default `false`) - Keeps the header row visible while the table body scrolls inside the table. Off unless you set it.
 10. <code>scrollMaxHeight</code> - `number | string` (optional) - Max height of that scroll container. A number is pixels (`480` → `480px`). A string is used as CSS (`"50vh"`, `"calc(100vh - 240px)"`). Applied only when `stickyHeader` is `true` or a column is pinned. If you omit it in that mode, the table uses `calc(100vh - 240px)`.
+11. <code>defaultSort</code> - `{ field, direction }[]` (optional) - Ordered sort applied on first mount when localStorage has no `sortState`. A saved `sortState` wins. Ungrouped rows use the full key list. When grouped, groups at each level sort by the keys that match that grouping field, and leaf rows inside the deepest group use the full key list. A later header click switches to single-column sort. The multi-key list is not written to localStorage.
 
 ### Row Selection
 
@@ -279,6 +280,96 @@ function App() {
 - <code>width</code> - `number` (optional) - Column width in pixels. If not provided, the column width will be automatically determined based on its content. When the column is pinned, this value is used for its sticky offset.
 - <code>pinned</code> - `'left' | 'right'` (optional) - Pins the column to that edge while the table scrolls. Omit it and the column stays in normal flow.
 - <code>sorted</code> - `'asc' | 'desc'` (optional, internal) - Current sort direction. Managed internally by the component.
+
+### Persist scroll
+
+Set `persistScroll` with a `localStorageKey` to restore the last scroll position after remount. Nested group tables do not persist scroll.
+
+**Page layout** (no `stickyHeader`, no `pinned` columns). The table still scrolls horizontally. Vertical scroll is the window or page. Both positions restore on remount.
+
+```typescript
+import { DataTable, TableField } from 'react-turbo-table';
+
+interface Shift {
+    id: string;
+    storeNumber: string;
+    city: string;
+    state: string;
+}
+
+const fields: TableField<Shift>[] = [
+    { key: 'storeNumber', headerText: 'Store', sortable: true, width: 120 },
+    { key: 'city', headerText: 'City', sortable: true, groupable: true, width: 160 },
+    { key: 'state', headerText: 'State', sortable: true, groupable: true, width: 120 },
+];
+
+export function ShiftsTable({ shifts }: { shifts: Shift[] }) {
+    return (
+        <DataTable
+            data={shifts}
+            fields={fields}
+            localStorageKey="shifts-table"
+            persistScroll
+        />
+    );
+}
+```
+
+**Inner scroller** (`stickyHeader` and/or a `pinned` column). The table body scrolls inside one container on both axes. `persistScroll` stores that container's X and Y, not window scroll.
+
+```typescript
+<DataTable
+    data={shifts}
+    fields={fields}
+    localStorageKey="shifts-table"
+    persistScroll
+    stickyHeader
+    scrollMaxHeight={480}
+/>
+```
+
+### Default sort
+
+`defaultSort` is an ordered list of `{ field, direction }`. Earlier keys win when values compare equal. It runs on first mount only when localStorage has no `sortState`. If that key already has a saved `sortState`, the saved single-column sort is used instead. `defaultSort` itself is not written back as a multi-key list.
+
+```typescript
+import { DataTable, DefaultSort, TableField } from 'react-turbo-table';
+
+interface Shift {
+    id: string;
+    storeNumber: string;
+    city: string;
+    state: string;
+}
+
+const fields: TableField<Shift>[] = [
+    { key: 'city', headerText: 'City', sortable: true, groupable: true },
+    { key: 'state', headerText: 'State', sortable: true, groupable: true },
+    { key: 'storeNumber', headerText: 'Store', sortable: true },
+];
+
+const defaultSort: DefaultSort<Shift>[] = [
+    { field: 'city', direction: 'asc' },
+    { field: 'state', direction: 'asc' },
+    { field: 'storeNumber', direction: 'asc' },
+];
+
+export function ShiftsTable({ shifts }: { shifts: Shift[] }) {
+    return (
+        <DataTable
+            data={shifts}
+            fields={fields}
+            defaultSort={defaultSort}
+        />
+    );
+}
+```
+
+Ungrouped rows sort by city, then state, then store number.
+
+When the table is grouped by city, city groups follow the `city` key, and rows inside an open city group follow the full key list (city, then state, then store number). A grouping field that is not in `defaultSort` keeps the usual group-size order.
+
+A header click replaces the multi-key default with the same single-column sort as today. That click is what gets saved as `sortState` when `localStorageKey` is set.
 
 ### Pinned columns and sticky header
 
