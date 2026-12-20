@@ -87,6 +87,38 @@ const pageScroll = {
     y: 0,
 };
 
+const pageLayout = {
+    scrollHeight: 4000,
+    clientHeight: 300,
+};
+
+function installPageMetrics() {
+    for (const element of [document.documentElement, document.body]) {
+        Object.defineProperty(element, "scrollHeight", {
+            configurable: true,
+            get() {
+                return pageLayout.scrollHeight;
+            },
+        });
+        Object.defineProperty(element, "clientHeight", {
+            configurable: true,
+            get() {
+                return pageLayout.clientHeight;
+            },
+        });
+    }
+    Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: layout.clientWidth,
+    });
+    Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        writable: true,
+        value: pageLayout.clientHeight,
+    });
+}
+
 function installPageScroll() {
     pageScroll.y = 0;
     const scroller = document.documentElement;
@@ -182,8 +214,11 @@ describe("persistScroll", () => {
         layout.clientWidth = 500;
         layout.scrollHeight = 4000;
         layout.clientHeight = 300;
+        pageLayout.scrollHeight = 4000;
+        pageLayout.clientHeight = 300;
         installLayout();
         installPageScroll();
+        installPageMetrics();
     });
 
     afterEach(() => {
@@ -317,5 +352,45 @@ describe("persistScroll", () => {
         });
         expect(readStored().tableScrollTop).toBe(240);
         expect(readStored().pageScrollY).toBeUndefined();
+    });
+
+    it("restores table X and page Y at a 390px viewport", async () => {
+        layout.clientWidth = 390;
+        pageLayout.clientHeight = 844;
+        pageLayout.scrollHeight = 5000;
+        installPageMetrics();
+        seedPageStorage(280, 420);
+        pageScroll.y = 0;
+        mountPageTable();
+        await frames(4);
+        await waitFor(() => {
+            const restored = scrollContainer();
+            expect(Math.abs(restored.scrollLeft - 280)).toBeLessThanOrEqual(2);
+            expect(Math.abs(pageScroll.y - 420)).toBeLessThanOrEqual(2);
+        });
+        expect(readStored().tableScrollLeft).toBe(280);
+        expect(readStored().pageScrollY).toBe(420);
+    });
+
+    it("restores page Y at 390px after the page grows from a short first layout", async () => {
+        layout.clientWidth = 390;
+        pageLayout.clientHeight = 844;
+        pageLayout.scrollHeight = 844;
+        installPageMetrics();
+        seedPageStorage(280, 420);
+        pageScroll.y = 0;
+        mountPageTable();
+        await frames(6);
+        expect(readStored().pageScrollY).toBe(420);
+
+        pageLayout.scrollHeight = 5000;
+        scrollContainer().appendChild(document.createElement("div"));
+        await frames(6);
+        await waitFor(() => {
+            const restored = scrollContainer();
+            expect(Math.abs(restored.scrollLeft - 280)).toBeLessThanOrEqual(2);
+            expect(Math.abs(pageScroll.y - 420)).toBeLessThanOrEqual(2);
+        });
+        expect(readStored().pageScrollY).toBe(420);
     });
 });

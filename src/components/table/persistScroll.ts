@@ -15,16 +15,21 @@ function pageScroller(): HTMLElement {
 }
 
 export function readPageScrollY(): number {
+    const fromWindow = window.scrollY || window.pageYOffset || 0;
     const scroller = pageScroller();
-    if (typeof scroller.scrollTop === "number" && Number.isFinite(scroller.scrollTop)) {
-        return scroller.scrollTop;
-    }
-    return window.scrollY || window.pageYOffset || 0;
+    const fromScroller = typeof scroller.scrollTop === "number" && Number.isFinite(scroller.scrollTop)
+        ? scroller.scrollTop
+        : 0;
+    const fromBody = typeof document.body?.scrollTop === "number" && Number.isFinite(document.body.scrollTop)
+        ? document.body.scrollTop
+        : 0;
+    return Math.max(fromWindow, fromScroller, fromBody);
 }
 
 export function writePageScrollY(top: number): void {
     const scroller = pageScroller();
     scroller.scrollTop = top;
+    if (document.body) document.body.scrollTop = top;
     if (typeof window.scrollTo === "function") {
         window.scrollTo(window.scrollX || 0, top);
     }
@@ -32,7 +37,16 @@ export function writePageScrollY(top: number): void {
 
 export function pageScrollMaxY(): number {
     const scroller = pageScroller();
-    return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const scrollHeight = Math.max(
+        scroller.scrollHeight || 0,
+        document.documentElement?.scrollHeight || 0,
+        document.body?.scrollHeight || 0,
+    );
+    const clientHeight = window.innerHeight
+        || scroller.clientHeight
+        || document.documentElement?.clientHeight
+        || 0;
+    return Math.max(0, scrollHeight - clientHeight);
 }
 
 /**
@@ -142,7 +156,9 @@ export function usePersistTableScroll<T>({
 
         const layoutSize = () => ({
             width: container.scrollWidth,
-            height: pageScroll ? pageScroller().scrollHeight : container.scrollHeight,
+            height: pageScroll
+                ? Math.max(pageScroller().scrollHeight, document.documentElement.scrollHeight, document.body?.scrollHeight || 0)
+                : container.scrollHeight,
         });
 
         const saved = getSavedTableScroll(loadTableStateFromLocalStorage(storageKey), pageScroll);
@@ -167,7 +183,13 @@ export function usePersistTableScroll<T>({
         let generation = 0;
         let frame = 0;
         let stopped = false;
+        let restorePending = !!intent;
         let settledSize: { width: number; height: number } | null = null;
+
+        const pageCanReachIntent = () => {
+            if (!pageScroll || !intent) return true;
+            return pageScrollMaxY() + 1 >= intent.top;
+        };
 
         const writeStored = (position: TableScrollPosition) => {
             saveTableScrollToLocalStorage(storageKey, { ...position, page: pageScroll });
@@ -178,6 +200,7 @@ export function usePersistTableScroll<T>({
             lastKnown.top = position.top;
             lastKnown.page = pageScroll;
             intent = { left: position.left, top: position.top, page: pageScroll };
+            restorePending = false;
             settledSize = layoutSize();
             writeStored(position);
         };
@@ -185,20 +208,30 @@ export function usePersistTableScroll<T>({
         const applyClamped = (reasonGeneration: number) => {
             if (!intent || stopped || reasonGeneration !== generation) return;
             const clamped = clampScrollPosition(container, { ...intent, page: pageScroll });
+            const pageReady = pageCanReachIntent();
             applying = true;
             container.scrollLeft = clamped.left;
             if (pageScroll) {
-                writePageScrollY(clamped.top);
+                writePageScrollY(pageReady ? clamped.top : intent.top);
             } else {
                 container.scrollTop = clamped.top;
             }
             const landed = readLive();
             applying = false;
             lastKnown.left = landed.left;
-            lastKnown.top = landed.top;
             lastKnown.page = pageScroll;
-            writeStored(landed);
             settledSize = layoutSize();
+            // A short first layout (empty data, phone viewport) cannot reach the
+            // saved Y yet. Keep the saved page Y and retry when the page grows.
+            if (pageScroll && intent.top !== 0 && (!pageReady || Math.abs(landed.top - intent.top) > 2)) {
+                lastKnown.top = intent.top;
+                writeStored({ left: landed.left, top: intent.top, page: true });
+                restorePending = true;
+                return;
+            }
+            lastKnown.top = landed.top;
+            writeStored(landed);
+            restorePending = false;
         };
 
         const watchUntilIdle = () => {
@@ -227,9 +260,10 @@ export function usePersistTableScroll<T>({
         };
 
         const cancelRestoreForUser = () => {
-            if (!waiting) return;
+            if (!waiting && !restorePending) return;
             generation += 1;
             waiting = false;
+            restorePending = false;
             if (frame) cancelAnimationFrame(frame);
             settledSize = layoutSize();
             rememberUserPosition(readLive());
@@ -241,6 +275,9 @@ export function usePersistTableScroll<T>({
             // A row link can zero the container after pointerdown and before unmount.
             // Scroll events before the pointer actually moves stay out of storage.
             if (pointerActive && !pointerMoved) return;
+            // Layout or navigation can zero page Y while restore is still pending.
+            // Keep the saved intent until the page can actually land on it.
+            if (restorePending && intent && next.top === 0 && intent.top !== 0) return;
             rememberUserPosition(next);
         };
 
@@ -277,6 +314,11 @@ export function usePersistTableScroll<T>({
         };
 
         const onTouch = () => {
+            // touchstart alone is not a user scroll. Cancel only after the page
+            // actually moves, so a phone-width Back navigation cannot drop Y.
+        };
+
+        const onTouchMove = () => {
             cancelRestoreForUser();
         };
 
@@ -287,6 +329,7 @@ export function usePersistTableScroll<T>({
         container.addEventListener("pointercancel", onPointerUp);
         container.addEventListener("wheel", onWheel, { passive: true });
         container.addEventListener("touchstart", onTouch, { passive: true });
+        container.addEventListener("touchmove", onTouchMove, { passive: true });
         if (pageScroll) {
             window.addEventListener("scroll", onScroll);
             window.addEventListener("pointerdown", onPointerDown, true);
@@ -295,6 +338,7 @@ export function usePersistTableScroll<T>({
             window.addEventListener("pointercancel", onPointerUp);
             window.addEventListener("wheel", onWheel, { passive: true });
             window.addEventListener("touchstart", onTouch, { passive: true });
+            window.addEventListener("touchmove", onTouchMove, { passive: true });
         }
 
         if (intent) watchUntilIdle();
@@ -340,6 +384,7 @@ export function usePersistTableScroll<T>({
             container.removeEventListener("pointercancel", onPointerUp);
             container.removeEventListener("wheel", onWheel);
             container.removeEventListener("touchstart", onTouch);
+            container.removeEventListener("touchmove", onTouchMove);
             if (pageScroll) {
                 window.removeEventListener("scroll", onScroll);
                 window.removeEventListener("pointerdown", onPointerDown, true);
@@ -348,6 +393,7 @@ export function usePersistTableScroll<T>({
                 window.removeEventListener("pointercancel", onPointerUp);
                 window.removeEventListener("wheel", onWheel);
                 window.removeEventListener("touchstart", onTouch);
+                window.removeEventListener("touchmove", onTouchMove);
             }
             // Write the last position we meant to keep. A row link can zero the live
             // scroll after pointerdown, and a strict-mode remount can unmount before
