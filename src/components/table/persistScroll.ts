@@ -205,6 +205,15 @@ export function usePersistTableScroll<T>({
             writeStored(position);
         };
 
+        const keepIntent = () => {
+            if (!intent) return;
+            lastKnown.left = intent.left;
+            lastKnown.top = intent.top;
+            lastKnown.page = pageScroll;
+            writeStored(intent);
+            restorePending = true;
+        };
+
         const applyClamped = (reasonGeneration: number) => {
             if (!intent || stopped || reasonGeneration !== generation) return;
             const clamped = clampScrollPosition(container, { ...intent, page: pageScroll });
@@ -218,18 +227,23 @@ export function usePersistTableScroll<T>({
             }
             const landed = readLive();
             applying = false;
-            lastKnown.left = landed.left;
-            lastKnown.page = pageScroll;
             settledSize = layoutSize();
-            // A short first layout (empty data, phone viewport) cannot reach the
-            // saved Y yet. Keep the saved page Y and retry when the page grows.
-            if (pageScroll && intent.top !== 0 && (!pageReady || Math.abs(landed.top - intent.top) > 2)) {
-                lastKnown.top = intent.top;
-                writeStored({ left: landed.left, top: intent.top, page: true });
-                restorePending = true;
+            const xLanded = Math.abs(landed.left - clamped.left) <= 2;
+            const yTarget = pageScroll && !pageReady ? intent.top : clamped.top;
+            const yLanded = !pageScroll || pageReady
+                ? Math.abs(landed.top - yTarget) <= 2
+                : true;
+            // A short first layout cannot reach the saved Y yet. A remount can
+            // also report X 0 or a clamped Y before the table and page finish
+            // growing. Keep the saved intent until both axes actually land.
+            if (!xLanded || !yLanded || (pageScroll && intent.top !== 0 && !pageReady)) {
+                keepIntent();
+                if (!xLanded || !yLanded) watchUntilIdle();
                 return;
             }
+            lastKnown.left = landed.left;
             lastKnown.top = landed.top;
+            lastKnown.page = pageScroll;
             writeStored(landed);
             restorePending = false;
         };
@@ -275,9 +289,9 @@ export function usePersistTableScroll<T>({
             // A row link can zero the container after pointerdown and before unmount.
             // Scroll events before the pointer actually moves stay out of storage.
             if (pointerActive && !pointerMoved) return;
-            // Layout or navigation can zero page Y while restore is still pending.
-            // Keep the saved intent until the page can actually land on it.
-            if (restorePending && intent && next.top === 0 && intent.top !== 0) return;
+            // Remount, clamp, and delayed browser scroll events are not user input.
+            // Keep the saved X/Y until restore lands or the user cancels it.
+            if (restorePending && intent) return;
             rememberUserPosition(next);
         };
 
@@ -288,6 +302,7 @@ export function usePersistTableScroll<T>({
             dragging = true;
             dragOriginX = event.clientX;
             dragOriginY = event.clientY;
+            if (restorePending || waiting) return;
             const live = readLive();
             if (live.left === 0 && live.top === 0 && (lastKnown.left !== 0 || lastKnown.top !== 0)) return;
             rememberUserPosition(live);
@@ -397,10 +412,12 @@ export function usePersistTableScroll<T>({
             }
             // Write the last position we meant to keep. A row link can zero the live
             // scroll after pointerdown, and a strict-mode remount can unmount before
-            // restore runs. Neither of those may replace the stored position with 0.
+            // restore runs. Neither of those may replace the stored position with 0
+            // or with a Y the short page clamped during restore.
+            const kept = restorePending && intent ? intent : lastKnown;
             saveTableScrollToLocalStorage(storageKey, {
-                left: lastKnown.left,
-                top: lastKnown.top,
+                left: kept.left,
+                top: kept.top,
                 page: pageScroll,
             });
         };

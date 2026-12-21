@@ -128,8 +128,10 @@ function installPageScroll() {
             return pageScroll.y;
         },
         set(value: number) {
-            pageScroll.y = value;
+            const maxY = Math.max(0, pageLayout.scrollHeight - pageLayout.clientHeight);
+            pageScroll.y = Math.min(maxY, Math.max(0, value));
             window.dispatchEvent(new Event("scroll"));
+            queueMicrotask(() => window.dispatchEvent(new Event("scroll")));
         },
     });
     Object.defineProperty(window, "scrollY", {
@@ -142,8 +144,10 @@ function installPageScroll() {
         const top = typeof args[0] === "object" && args[0] !== null
             ? Number((args[0] as ScrollToOptions).top ?? pageScroll.y)
             : Number(args[1] ?? 0);
-        pageScroll.y = top;
+        const maxY = Math.max(0, pageLayout.scrollHeight - pageLayout.clientHeight);
+        pageScroll.y = Math.min(maxY, Math.max(0, top));
         window.dispatchEvent(new Event("scroll"));
+        queueMicrotask(() => window.dispatchEvent(new Event("scroll")));
     }) as typeof window.scrollTo;
 }
 
@@ -381,6 +385,11 @@ describe("persistScroll", () => {
         pageScroll.y = 0;
         mountPageTable();
         await frames(6);
+        await act(async () => {
+            await Promise.resolve();
+        });
+        window.dispatchEvent(new Event("scroll"));
+        expect(readStored().tableScrollLeft).toBe(280);
         expect(readStored().pageScrollY).toBe(420);
 
         pageLayout.scrollHeight = 5000;
@@ -392,5 +401,57 @@ describe("persistScroll", () => {
             expect(Math.abs(pageScroll.y - 420)).toBeLessThanOrEqual(2);
         });
         expect(readStored().pageScrollY).toBe(420);
+    });
+
+    it("restores table X and page Y at a 1440px viewport", async () => {
+        layout.clientWidth = 1440;
+        pageLayout.clientHeight = 900;
+        pageLayout.scrollHeight = 5069;
+        installPageMetrics();
+        seedPageStorage(380, 650);
+        pageScroll.y = 0;
+        mountPageTable();
+        await frames(4);
+        await waitFor(() => {
+            const restored = scrollContainer();
+            expect(Math.abs(restored.scrollLeft - 380)).toBeLessThanOrEqual(2);
+            expect(Math.abs(pageScroll.y - 650)).toBeLessThanOrEqual(2);
+        });
+        expect(readStored().tableScrollLeft).toBe(380);
+        expect(readStored().pageScrollY).toBe(650);
+    });
+
+    it("keeps saved X/Y at 1440px while the page is short, then restores after it grows", async () => {
+        layout.clientWidth = 1440;
+        pageLayout.clientHeight = 900;
+        pageLayout.scrollHeight = 1533;
+        installPageMetrics();
+        seedPageStorage(380, 650);
+        pageScroll.y = 0;
+        mountPageTable();
+        await waitFor(() => {
+            expect(Math.abs(scrollContainer().scrollLeft - 380)).toBeLessThanOrEqual(2);
+            expect(pageScroll.y).toBe(633);
+        });
+        await act(async () => {
+            await Promise.resolve();
+        });
+        window.dispatchEvent(new Event("scroll"));
+        expect(readStored().pageScrollY).toBe(650);
+        scrollContainer().scrollLeft = 0;
+        scrollContainer().dispatchEvent(new Event("scroll"));
+        expect(readStored().tableScrollLeft).toBe(380);
+        expect(readStored().pageScrollY).toBe(650);
+
+        pageLayout.scrollHeight = 5069;
+        scrollContainer().appendChild(document.createElement("div"));
+        await frames(6);
+        await waitFor(() => {
+            const restored = scrollContainer();
+            expect(Math.abs(restored.scrollLeft - 380)).toBeLessThanOrEqual(2);
+            expect(Math.abs(pageScroll.y - 650)).toBeLessThanOrEqual(2);
+        });
+        expect(readStored().tableScrollLeft).toBe(380);
+        expect(readStored().pageScrollY).toBe(650);
     });
 });

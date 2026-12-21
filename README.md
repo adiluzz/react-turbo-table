@@ -285,7 +285,7 @@ function App() {
 
 Set `persistScroll` with a `localStorageKey` to restore the last scroll position after remount. Nested group tables do not persist scroll.
 
-**Page layout** (no `stickyHeader`, no `pinned` columns). The table still scrolls horizontally. Vertical scroll is the window or page. Both positions restore on remount. If the page is still short on the first layout, restore keeps the saved `pageScrollY` and applies it after the page grows.
+**Page layout** (no `stickyHeader`, no `pinned` columns). The table still scrolls horizontally. Vertical scroll is the window or page. Both positions restore on remount. If the page is still short on the first layout, restore keeps the saved `tableScrollLeft` and `pageScrollY` and applies them after the page grows. A clamped Y or a remount X of 0 is not written over those saved values.
 
 ```typescript
 import { DataTable, TableField } from 'react-turbo-table';

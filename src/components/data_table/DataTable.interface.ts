@@ -45,6 +45,8 @@ export type DataTableProps<T> = {
      * horizontally and the page scrolls vertically. That layout stores `tableScrollLeft`
      * and `pageScrollY`. When `stickyHeader` is true or a column is pinned, the table
      * container stores `tableScrollLeft` and `tableScrollTop`.
+     * If the page is short on the first layout, the saved page values stay until
+     * restore can land.
      */
     persistScroll?: boolean;
     /** Default rows per page. Must be one of the table page size options (e.g. 10, 25, 50, 100). If invalid, a console error is logged and the first option is used. */
