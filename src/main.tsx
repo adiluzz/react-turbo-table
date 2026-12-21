@@ -9,5 +9,5 @@ export { default as TurboTable } from './App';
 export { default } from './App';
 
 // Type exports
-export type { DataTableProps, DefaultSort, TableField } from './components/data_table/DataTable.interface';
+export type { DataTableHandle, DataTableProps, DataTableScrollPosition, DefaultSort, TableField } from './components/data_table/DataTable.interface';
 

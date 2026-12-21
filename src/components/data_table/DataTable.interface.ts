@@ -6,6 +6,25 @@ export type DefaultSort<T = object> = {
     direction: SortDirection;
 };
 
+/** Top-level table scroll. `page` is true when `top` is window/page Y. */
+export type DataTableScrollPosition = {
+    left: number;
+    top: number;
+    page: boolean;
+};
+
+/** Host-owned scroll controls for the top-level table. Nested group tables are not included. */
+export type DataTableHandle = {
+    /** The root horizontal scroll container. Nested group tables are not returned. */
+    getScrollElement: () => HTMLElement | null;
+    getScrollPosition: () => DataTableScrollPosition;
+    /**
+     * Set table X. In sticky/pin layout, `top` sets the container Y.
+     * In page layout the host restores page Y with `window.scrollTo`; `top` is ignored.
+     */
+    setScrollPosition: (position: { left: number; top?: number }) => void;
+};
+
 // Public API - users work with T directly
 export interface TableField<T = object> {
     key: keyof T | string | number | symbol;
@@ -68,6 +87,16 @@ export type DataTableProps<T> = {
      * not written to localStorage.
      */
     defaultSort?: DefaultSort<T>[];
+    /**
+     * Fires when the top-level table or, in page layout, the window scrolls.
+     * Nested group tables do not emit this event.
+     */
+    onScroll?: (position: DataTableScrollPosition) => void;
+    /**
+     * Fires after the current rows are rendered and expanded groups have finished opening,
+     * including groups restored by `persistExpandedGroups`. Fires again if the layout grows later.
+     */
+    onLayoutReady?: () => void;
 };
 
 // Internal types for grouping (not exported in public API)
@@ -125,6 +154,10 @@ export type TableProps<T> = {
     persistScroll?: boolean;
     /** Storage key for the root scroll position. Ignored on nested group tables. */
     localStorageKey?: string;
+    onScroll?: (position: DataTableScrollPosition) => void;
+    onLayoutReady?: () => void;
+    /** Root table only. Nested tables ignore this. */
+    scrollContainerRef?: React.RefObject<HTMLDivElement>;
 }
 
 export type GroupingHash<T> = {

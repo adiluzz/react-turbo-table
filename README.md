@@ -198,7 +198,7 @@ There are more examples in the src/examples directory.
 
 ## Props
 
-This table currently has 11 props:
+This table currently has 13 props:
 
 1. <code>data</code> - your data.
 2. <code>fields</code> - your fields. This where most of the configuration is made.
@@ -211,6 +211,8 @@ This table currently has 11 props:
 9. <code>stickyHeader</code> - `boolean` (optional, default `false`) - Keeps the header row visible while the table body scrolls inside the table. Off unless you set it.
 10. <code>scrollMaxHeight</code> - `number | string` (optional) - Max height of that scroll container. A number is pixels (`480` → `480px`). A string is used as CSS (`"50vh"`, `"calc(100vh - 240px)"`). Applied only when `stickyHeader` is `true` or a column is pinned. If you omit it in that mode, the table uses `calc(100vh - 240px)`.
 11. <code>defaultSort</code> - `{ field, direction }[]` (optional) - Ordered sort applied on first mount when localStorage has no `sortState`. A saved `sortState` wins. Ungrouped rows use the full key list. When grouped, groups at each level sort by the keys that match that grouping field, and leaf rows inside the deepest group use the full key list. A later header click switches to single-column sort. The multi-key list is not written to localStorage.
+12. <code>onScroll</code> - `(position: { left, top, page }) => void` (optional) - Fires when the top-level table scrolls. In page layout, `left` is table X, `top` is window/page Y, and `page` is `true`. Nested group tables do not emit this event.
+13. <code>onLayoutReady</code> - `() => void` (optional) - Fires after the current rows are rendered and expanded groups have finished opening, including groups restored by `persistExpandedGroups`. Fires again if the layout grows later.
 
 ### Row Selection
 
@@ -281,9 +283,51 @@ function App() {
 - <code>pinned</code> - `'left' | 'right'` (optional) - Pins the column to that edge while the table scrolls. Omit it and the column stays in normal flow.
 - <code>sorted</code> - `'asc' | 'desc'` (optional, internal) - Current sort direction. Managed internally by the component.
 
+### Scroll API
+
+The host app can read and restore scroll itself. `persistScroll` is optional and stays off unless set.
+
+Pass a ref to `DataTable` to get the top-level scroll handle. Nested group tables are not returned.
+
+```typescript
+import { useRef } from 'react';
+import { DataTable, DataTableHandle, TableField } from 'react-turbo-table';
+
+function ShiftsTable({ shifts }: { shifts: Shift[] }) {
+    const tableRef = useRef<DataTableHandle>(null);
+
+    return (
+        <DataTable
+            ref={tableRef}
+            data={shifts}
+            fields={fields}
+            persistExpandedGroups
+            onLayoutReady={() => {
+                const savedX = Number(sessionStorage.getItem('shifts-x') || 0);
+                const savedY = Number(sessionStorage.getItem('shifts-y') || 0);
+                tableRef.current?.setScrollPosition({ left: savedX });
+                window.scrollTo(0, savedY);
+            }}
+            onScroll={({ left, top }) => {
+                sessionStorage.setItem('shifts-x', String(left));
+                sessionStorage.setItem('shifts-y', String(top));
+            }}
+        />
+    );
+}
+```
+
+Handle methods:
+
+- <code>getScrollElement()</code> - the root horizontal scroll container. Its `scrollLeft` is table X.
+- <code>getScrollPosition()</code> - `{ left, top, page }`. In page layout, `top` is `window.scrollY` and `page` is `true`. In sticky/pin layout, `top` is the container Y and `page` is `false`.
+- <code>setScrollPosition({ left, top? })</code> - sets table X. In sticky/pin layout, `top` sets the container Y. In page layout the host restores page Y with `window.scrollTo`.
+
+`onLayoutReady` is the signal to restore after Back or reload, once grouped rows and restored expanded groups are in the DOM.
+
 ### Persist scroll
 
-Set `persistScroll` with a `localStorageKey` to restore the last scroll position after remount. Nested group tables do not persist scroll.
+Set `persistScroll` with a `localStorageKey` to restore the last scroll position after remount. Nested group tables do not persist scroll. Host apps that restore scroll themselves can leave `persistScroll` off and use the scroll API above.
 
 **Page layout** (no `stickyHeader`, no `pinned` columns). The table still scrolls horizontally. Vertical scroll is the window or page. Both positions restore on remount. If the page is still short on the first layout, restore keeps the saved `tableScrollLeft` and `pageScrollY` and applies them after the page grows. A clamped Y or a remount X of 0 is not written over those saved values.
 

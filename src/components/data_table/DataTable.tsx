@@ -1,5 +1,5 @@
 import { Box } from "@mui/material";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ForwardedRef, type ReactElement, type Ref } from "react";
 import FilterPanel from "../filter_panel/FilterPanel";
 import { Filter, FilterResult } from "../filter_panel/FilterPanel.interface";
 import { optionFilter, searchFilter } from "../filter_panel/Filters";
@@ -8,7 +8,9 @@ import SearchBar from "../search/SearchBar";
 import Table from '../table/Table';
 import { BottomPanelWrapper } from "./DataTable.components";
 import DataTableContext from './DataTable.context';
-import { BaseRow, DataTableProps, DefaultSort, Grouping, TableField } from './DataTable.interface';
+import { BaseRow, DataTableHandle, DataTableProps, DefaultSort, Grouping, TableField } from './DataTable.interface';
+import { readTableScrollPosition, writeTableScrollPosition } from '../table/tableScrollApi';
+import { hasPinnedField } from '../table/columnPinning';
 import { defaultPageSizeOptions } from './DataTable.const';
 import { collectGroupPaths, getAllRowIdsFromGroup, getRememberedTableScroll, getSavedExpandedGroupPaths, getSavedTableScroll, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, rememberTableScroll, saveTableStateToLocalStorage, sortRowsByKeys, warnPersistExpandedGroupsWithoutKey, warnPersistScrollWithoutKey, withPreservedTableScroll, type SavedTableState } from './DataTable.utils';
 
@@ -53,7 +55,9 @@ const applySortMarkers = <T,>(
 };
 
 
-const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, persistScroll = false, defaultPageSize, stickyHeader = false, scrollMaxHeight, defaultSort }: DataTableProps<T>) => {
+const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChange, localStorageKey, persistExpandedGroups = false, persistScroll = false, defaultPageSize, stickyHeader = false, scrollMaxHeight, defaultSort, onScroll, onLayoutReady }: DataTableProps<T>, ref: ForwardedRef<DataTableHandle>) => {
+	const scrollContainerRef = useRef<HTMLDivElement>(null);
+	const pageScroll = !stickyHeader && !hasPinnedField(fields);
 	// Load initial state from localStorage if key is provided
 	const savedState = useMemo(() => {
 		if (localStorageKey) {
@@ -445,6 +449,20 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 		};
 	}, [localStorageKey, persistExpandedGroups, tableGroupings, searchTerm, selectedFilters, selectedIds, sortState, expandedGroupPathsKey]);
 
+	useImperativeHandle(ref, () => ({
+		getScrollElement: () => scrollContainerRef.current,
+		getScrollPosition: () => {
+			const container = scrollContainerRef.current;
+			if (!container) return { left: 0, top: 0, page: pageScroll };
+			return readTableScrollPosition(container, pageScroll);
+		},
+		setScrollPosition: (position) => {
+			const container = scrollContainerRef.current;
+			if (!container) return;
+			writeTableScrollPosition(container, pageScroll, position);
+		},
+	}), [pageScroll]);
+
 	return (
 		<DataTableContext.Provider
 			value={{
@@ -502,9 +520,17 @@ const DataTable = <T,>({ data, fields, selectable = false, onSelectionChange, lo
 					scrollMaxHeight={scrollMaxHeight}
 					persistScroll={persistScroll}
 					localStorageKey={localStorageKey}
+					onScroll={onScroll}
+					onLayoutReady={onLayoutReady}
+					scrollContainerRef={scrollContainerRef}
 				/>
 			}
 		</DataTableContext.Provider>
 	);
 };
+
+const DataTable = forwardRef(DataTableInner) as <T>(
+	props: DataTableProps<T> & { ref?: Ref<DataTableHandle> },
+) => ReactElement | null;
+
 export default DataTable;

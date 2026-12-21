@@ -5,6 +5,7 @@ import { BaseRow, TableField, TableProps } from "../data_table/DataTable.interfa
 import Pagination from "../pagination/Pagination";
 import { buildPinOffsets, hasPinnedField, PinLayout, pinnedFieldsNeedMeasure, resolveScrollMaxHeight, useMeasuredColumnWidths } from "./columnPinning";
 import { usePersistTableScroll } from "./persistScroll";
+import { useTableScrollApi } from "./tableScrollApi";
 import GroupedTableRow from "./GroupedTableRow";
 import { TableDetail, TableOverflowContainer, TableRowWrapper } from "./Table.components";
 import { getTableContext } from "./Table.context";
@@ -28,7 +29,7 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 };
 
 
-const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, stickyHeader = false, scrollMaxHeight, persistScroll = false, localStorageKey }: TableProps<T>) => {
+const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, stickyHeader = false, scrollMaxHeight, persistScroll = false, localStorageKey, onScroll, onLayoutReady, scrollContainerRef }: TableProps<T>) => {
     const TableContext = getTableContext<T>();
     const [tableData, setTableData] = useState<BaseRow<T>[]>(data);
     const [curData, setCurData] = useState<BaseRow<T>[]>();
@@ -83,7 +84,8 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
     // Only the root table owns the scroll container. Nested group tables keep overflow
     // visible so they reuse that scrollport — but they still get pin offsets so sticky
     // columns stay pinned while scrolling inside an expanded group.
-    const scrollRef = useRef<HTMLDivElement>(null);
+    const internalScrollRef = useRef<HTMLDivElement>(null);
+    const scrollRef = scrollContainerRef ?? internalScrollRef;
     const hasPinning = hasPinnedField(fields);
     const rootSticky = !isNestedTable && stickyHeader;
     const useScrollContainer = !isNestedTable && (hasPinning || rootSticky);
@@ -102,6 +104,14 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         containerRef: scrollRef,
         fields,
         pageScroll: !useScrollContainer,
+    });
+    useTableScrollApi({
+        enabled: !isNestedTable,
+        containerRef: scrollRef,
+        fields,
+        pageScroll: !useScrollContainer,
+        onScroll,
+        onLayoutReady,
     });
     const pinLayout = useMemo<PinLayout | undefined>(() => {
         if (!hasPinning && !rootSticky) return undefined;
