@@ -29,7 +29,7 @@ const getFieldsKey = <T,>(fields: TableField<T>[]): string => {
 };
 
 
-const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, stickyHeader = false, scrollMaxHeight, persistScroll = false, localStorageKey, onScroll, onLayoutReady, scrollContainerRef }: TableProps<T>) => {
+const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false, selectedIds, onRowSelectionChange, onGroupSelectionChange, onSortChange, pageSize: pageSizeProp, setPageSize: setPageSizeProp, page: pageProp, setPage: setPageProp, stickyHeader = false, scrollMaxHeight, persistScroll = false, localStorageKey, onScroll, onLayoutReady, scrollContainerRef }: TableProps<T>) => {
     const TableContext = getTableContext<T>();
     const [tableData, setTableData] = useState<BaseRow<T>[]>(data);
     const [curData, setCurData] = useState<BaseRow<T>[]>();
@@ -64,10 +64,28 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
         });
     }, [columnsState]); // Only recalculate when structure changes
 
-    const [page, setPage] = useState<number>(0);
+    const [pageLocal, setPageLocal] = useState<number>(0);
+    const page = pageProp ?? pageLocal;
+    const setPage = setPageProp ?? setPageLocal;
     const [pageSizeLocal, setPageSizeLocal] = useState<number>(defaultPageSizeOptions[0]);
     const pageSize = pageSizeProp ?? pageSizeLocal;
     const setPageSize = setPageSizeProp ?? setPageSizeLocal;
+    const pageSizeResetRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        if (pageSizeResetRef.current === null || pageSizeResetRef.current === pageSize) {
+            pageSizeResetRef.current = pageSize;
+            return;
+        }
+        pageSizeResetRef.current = pageSize;
+        // Nested pagers keep their own page. A shared page-size change still returns them to the first page.
+        if (pageProp === undefined) setPageLocal(0);
+    }, [pageSize, pageProp]);
+
+    useEffect(() => {
+        const lastPage = tableData.length === 0 ? 0 : Math.max(0, Math.ceil(tableData.length / pageSize) - 1);
+        if (page > lastPage) setPage(lastPage);
+    }, [tableData.length, page, pageSize, setPage]);
 
     const setTableDataAction = useCallback((rows: BaseRow<T>[]) => {
         setTableData(rows);

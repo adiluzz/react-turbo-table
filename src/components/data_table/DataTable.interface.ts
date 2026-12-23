@@ -46,7 +46,14 @@ export type DataTableProps<T> = {
     fields: TableField<T>[];
     selectable?: boolean;
     onSelectionChange?: (selectedIds: string[]) => void;
-    localStorageKey?: string; // If provided, table state will be saved to and loaded from localStorage
+    /**
+     * If provided, table state is saved to and restored from localStorage under this key.
+     * Saved fields include groupings, search, filters, selection, sort, and the top-level
+     * pager (`page`, 0-based). Expanded groups persist when `persistExpandedGroups` is set.
+     * Scroll persists when `persistScroll` is set. Nested group pagers stay in memory.
+     * Older saves without `page` open on the first page.
+     */
+    localStorageKey?: string;
     /**
      * Remember which group rows are expanded across mounts.
      * Default false: every group starts collapsed, including after remount.
@@ -139,9 +146,12 @@ export type TableProps<T> = {
     onRowSelectionChange?: (rowId: string, selected: boolean) => void;
     onGroupSelectionChange?: (groupRow: BaseRow<T>, selected: boolean) => void;
     onSortChange?: (field: string, direction: SortDirection | undefined) => void;
-    /** When provided (by DataTable), page size is controlled and persisted in localStorage */
+    /** When provided (by DataTable), page size is controlled by the parent table. */
     pageSize?: number;
     setPageSize?: React.Dispatch<React.SetStateAction<number>>;
+    /** When provided (by DataTable), the top-level pager is controlled and can be restored. Nested tables omit this. */
+    page?: number;
+    setPage?: React.Dispatch<React.SetStateAction<number>>;
     /** Stick the header row. Ignored on nested group tables. */
     stickyHeader?: boolean;
     /** Scroll-container max height. Ignored on nested group tables and when pinning and sticky header are both off. */

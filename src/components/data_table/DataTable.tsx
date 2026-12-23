@@ -12,7 +12,7 @@ import { BaseRow, DataTableHandle, DataTableProps, DefaultSort, Grouping, TableF
 import { readTableScrollPosition, writeTableScrollPosition } from '../table/tableScrollApi';
 import { hasPinnedField } from '../table/columnPinning';
 import { defaultPageSizeOptions } from './DataTable.const';
-import { collectGroupPaths, getAllRowIdsFromGroup, getRememberedTableScroll, getSavedExpandedGroupPaths, getSavedTableScroll, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, rememberTableScroll, saveTableStateToLocalStorage, sortRowsByKeys, warnPersistExpandedGroupsWithoutKey, warnPersistScrollWithoutKey, withPreservedTableScroll, type SavedTableState } from './DataTable.utils';
+import { clampPage, collectGroupPaths, getAllRowIdsFromGroup, getRememberedTableScroll, getSavedExpandedGroupPaths, getSavedPage, getSavedTableScroll, getUniqueValues, getValidPageSize, groupData, hasFields, loadTableStateFromLocalStorage, pruneExpandedGroupPaths, rememberTableScroll, saveTableStateToLocalStorage, sortRowsByKeys, warnPersistExpandedGroupsWithoutKey, warnPersistScrollWithoutKey, withPreservedTableScroll, type SavedTableState } from './DataTable.utils';
 
 // Create a stable reference for fields by comparing only non-function properties
 // This prevents infinite loops when renderComponent functions are new references
@@ -98,6 +98,7 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 	const [pageSize, setPageSize] = useState<number>(() =>
 		getValidPageSize(defaultPageSize, defaultPageSizeOptions, defaultPageSizeOptions[0])
 	);
+	const [page, setPage] = useState<number>(() => getSavedPage(savedState));
 	
 	// Use refs to store the latest fields and a stable key to detect actual changes
 	const fieldsRef = useRef<TableField<T>[]>(fields);
@@ -285,6 +286,32 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 		setExpandedGroupPaths(prev => (prev.size === 0 ? prev : new Set()));
 	}, [groupingsIdentity]);
 
+	// Restore the saved page on mount. Later search, filter, sort, grouping, or page-size
+	// changes go back to the first page. Compare the previous query so a Strict Mode
+	// remount does not treat the restored page as a user change.
+	const selectedFiltersKey = selectedFilters
+		? JSON.stringify(selectedFilters.map((filter) => `${filter.property}=${filter.value}`).sort())
+		: '';
+	const sortStateKey = sortState ? `${sortState.field}:${sortState.direction}` : '';
+	const pageResetKey = `${searchTerm}\u001f${selectedFiltersKey}\u001f${sortStateKey}\u001f${groupingsIdentity}\u001f${pageSize}`;
+	const pageResetKeyRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (pageResetKeyRef.current === null || pageResetKeyRef.current === pageResetKey) {
+			pageResetKeyRef.current = pageResetKey;
+			return;
+		}
+		pageResetKeyRef.current = pageResetKey;
+		setPage(0);
+	}, [pageResetKey]);
+
+	useEffect(() => {
+		if (!tableData) return;
+		const nextPage = clampPage(page, tableData.length, pageSize);
+		if (nextPage !== page) setPage(nextPage);
+	}, [tableData, page, pageSize]);
+
+	const visiblePage = tableData ? clampPage(page, tableData.length, pageSize) : page;
+
 	// Handle row selection change
 	const handleRowSelectionChange = useCallback((rowId: string, selected: boolean) => {
 		setSelectedIds(prev => {
@@ -380,6 +407,7 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 			selectedIds: selectedIds.size > 0 ? Array.from(selectedIds).sort().join(',') : '',
 			sortState: sortState ? `${sortState.field}:${sortState.direction}` : '',
 			expandedGroupPaths: expandedKey,
+			page: visiblePage,
 		});
 
 		// Serialize current state for comparison
@@ -406,6 +434,7 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 				selectedFilters: selectedFilters || undefined,
 				selectedIds: selectedIds.size > 0 ? Array.from(selectedIds) : undefined,
 				sortState: sortState || undefined,
+				page: visiblePage,
 			};
 
 			// Read the latest groups. Filters and search may have landed after this save was scheduled.
@@ -447,7 +476,7 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 				clearTimeout(saveTimeoutRef.current);
 			}
 		};
-	}, [localStorageKey, persistExpandedGroups, tableGroupings, searchTerm, selectedFilters, selectedIds, sortState, expandedGroupPathsKey]);
+	}, [localStorageKey, persistExpandedGroups, tableGroupings, searchTerm, selectedFilters, selectedIds, sortState, expandedGroupPathsKey, visiblePage]);
 
 	useImperativeHandle(ref, () => ({
 		getScrollElement: () => scrollContainerRef.current,
@@ -516,6 +545,8 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 					onSortChange={handleSortChange}
 					pageSize={pageSize}
 					setPageSize={setPageSize}
+					page={visiblePage}
+					setPage={setPage}
 					stickyHeader={stickyHeader}
 					scrollMaxHeight={scrollMaxHeight}
 					persistScroll={persistScroll}

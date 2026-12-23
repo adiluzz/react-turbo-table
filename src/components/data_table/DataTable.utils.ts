@@ -23,6 +23,12 @@ export type SavedTableState = {
     tableScrollTop?: number;
     /** Vertical scroll of the window/page. Omitted until persistScroll writes it in page mode. */
     pageScrollY?: number;
+    /**
+     * Top-level pager index, 0-based. Matches internal page state.
+     * Omitted on older saves, which open on the first page.
+     * Nested group pagers are not stored.
+     */
+    page?: number;
 };
 
 /** Joins group-path segments. Unit separator so values can contain ordinary punctuation. */
@@ -148,6 +154,25 @@ export function getSavedExpandedGroupPaths(saved: SavedTableState | null | undef
     const value = saved?.expandedGroupPaths;
     if (!Array.isArray(value)) return [];
     return value.filter((path): path is string => typeof path === 'string');
+}
+
+/**
+ * Saved top-level page. Missing or invalid values open on the first page.
+ */
+export function getSavedPage(saved: SavedTableState | null | undefined): number {
+    const value = saved?.page;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
+    return value;
+}
+
+/**
+ * Last valid 0-based page for the current rows. Empty data stays on page 0.
+ */
+export function clampPage(page: number, rowCount: number, pageSize: number): number {
+    if (!Number.isInteger(page) || page < 0) return 0;
+    if (rowCount <= 0 || pageSize <= 0) return 0;
+    const lastPage = Math.max(0, Math.ceil(rowCount / pageSize) - 1);
+    return Math.min(page, lastPage);
 }
 
 /**
