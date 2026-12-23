@@ -52,6 +52,7 @@ export type DataTableProps<T> = {
      * pager (`page`, 0-based). Expanded groups persist when `persistExpandedGroups` is set.
      * Scroll persists when `persistScroll` is set. Nested group pagers stay in memory.
      * Older saves without `page` open on the first page.
+     * An initial `data=[]` while the host is still loading does not clear the saved page.
      */
     localStorageKey?: string;
     /**

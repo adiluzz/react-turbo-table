@@ -57,17 +57,21 @@ async function waitForSavedPage(page: number) {
     }, { timeout: 1500 });
 }
 
-function renderTable(data: Row[], withKey = true) {
-    return render(
+function tableElement(data: Row[], withKey = true, pageSize = 10) {
+    return (
         <StrictMode>
             <DataTable<Row>
                 data={data}
                 fields={fields}
-                defaultPageSize={10}
+                defaultPageSize={pageSize}
                 localStorageKey={withKey ? STORAGE_KEY : undefined}
             />
         </StrictMode>
     );
+}
+
+function renderTable(data: Row[], withKey = true, pageSize = 10) {
+    return render(tableElement(data, withKey, pageSize));
 }
 
 describe("persist page", () => {
@@ -110,6 +114,7 @@ describe("persist page", () => {
         await waitFor(() => {
             expect(visibleNames()[0]).toBe("Person 01");
         });
+        expect(visibleNames()).toHaveLength(10);
     });
 
     it("clamps a saved page that is past the last page of the remounted rows", async () => {
@@ -130,9 +135,65 @@ describe("persist page", () => {
         expect(readStored().tableScrollTop).toBe(40);
     });
 
-    it("clamps to the first page when remounted with no rows", async () => {
+    it("restores the saved page after mounting with an empty array", async () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ page: 1 }));
+        const view = renderTable([]);
+        await waitFor(() => {
+            expect(visibleNames()).toEqual([]);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(readStored().page).toBe(1);
+
+        view.rerender(tableElement(rows(250)));
+        await waitFor(() => {
+            expect(visibleNames()[0]).toBe("Person 11");
+            expect(visibleNames()).toHaveLength(10);
+        });
+        expect(readStored().page).toBe(1);
+    });
+
+    it("restores saved page 1 when mounting with 250 rows", async () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ page: 1 }));
+        renderTable(rows(250));
+        await waitFor(() => {
+            expect(visibleNames()[0]).toBe("Person 11");
+            expect(visibleNames()).toHaveLength(10);
+        });
+        expect(readStored().page).toBe(1);
+    });
+
+    it("clamps saved page 1 when 50 loaded rows cannot support that page", async () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ page: 1 }));
+        renderTable(rows(50), true, 100);
+        await waitFor(() => {
+            expect(visibleNames()[0]).toBe("Person 01");
+            expect(visibleNames()).toHaveLength(50);
+        });
+        await waitForSavedPage(0);
+    });
+
+    it("keeps the saved page when the first mount stays empty", async () => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ page: 2 }));
         renderTable([]);
+        await waitFor(() => {
+            expect(visibleNames()).toEqual([]);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(readStored().page).toBe(2);
+    });
+
+    it("returns to page 1 when a loaded dataset is replaced with no rows", async () => {
+        const view = renderTable(rows(25));
+        await waitFor(() => {
+            expect(visibleNames()[0]).toBe("Person 01");
+        });
+        clickPage("2");
+        await waitFor(() => {
+            expect(visibleNames()[0]).toBe("Person 11");
+        });
+        await waitForSavedPage(1);
+
+        view.rerender(tableElement([]));
         await waitFor(() => {
             expect(visibleNames()).toEqual([]);
         });

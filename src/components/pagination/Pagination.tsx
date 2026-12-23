@@ -24,8 +24,8 @@ const Pagination = <T,>() => {
             .fill('')
             .map((_val, index) => index);
 
-        if (ctx?.setPage && typeof ctx.page === 'number') {
-            const lastPage = pagesArray.length === 0 ? 0 : pagesArray.length - 1;
+        if (ctx?.setPage && typeof ctx.page === 'number' && pagesArray.length > 0) {
+            const lastPage = pagesArray.length - 1;
             if (ctx.page > lastPage) {
                 ctx.setPage(lastPage);
             }

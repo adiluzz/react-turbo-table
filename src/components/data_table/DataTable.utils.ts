@@ -166,7 +166,7 @@ export function getSavedPage(saved: SavedTableState | null | undefined): number 
 }
 
 /**
- * Last valid 0-based page for the current rows. Empty data stays on page 0.
+ * Last valid 0-based page for the current rows. Callers skip this while the host is still loading an empty array.
  */
 export function clampPage(page: number, rowCount: number, pageSize: number): number {
     if (!Number.isInteger(page) || page < 0) return 0;

@@ -304,13 +304,27 @@ const DataTableInner = <T,>({ data, fields, selectable = false, onSelectionChang
 		setPage(0);
 	}, [pageResetKey]);
 
+	// Host apps often mount with data=[] while a fetch is in flight. Do not clamp
+	// against an empty processed list: tableData can still be [] for one render
+	// after the real rows arrive. Clamp only once there are rows to page through.
+	const seenHostRowsRef = useRef(data.length > 0);
 	useEffect(() => {
-		if (!tableData) return;
+		if (data.length > 0) {
+			seenHostRowsRef.current = true;
+			return;
+		}
+		if (seenHostRowsRef.current) setPage(0);
+	}, [data.length]);
+
+	useEffect(() => {
+		if (!tableData || tableData.length === 0) return;
 		const nextPage = clampPage(page, tableData.length, pageSize);
 		if (nextPage !== page) setPage(nextPage);
 	}, [tableData, page, pageSize]);
 
-	const visiblePage = tableData ? clampPage(page, tableData.length, pageSize) : page;
+	const visiblePage = tableData && tableData.length > 0
+		? clampPage(page, tableData.length, pageSize)
+		: page;
 
 	// Handle row selection change
 	const handleRowSelectionChange = useCallback((rowId: string, selected: boolean) => {

@@ -83,9 +83,16 @@ const Table = <T,>({ data, fields, renderHeaders, depth = 0, selectable = false,
     }, [pageSize, pageProp]);
 
     useEffect(() => {
-        const lastPage = tableData.length === 0 ? 0 : Math.max(0, Math.ceil(tableData.length / pageSize) - 1);
+        // An empty root table may still be waiting on the host fetch. Keep the
+        // restored page until rows exist; DataTable clamps after that load.
+        if (tableData.length === 0) {
+            if (pageProp !== undefined) return;
+            if (page > 0) setPage(0);
+            return;
+        }
+        const lastPage = Math.max(0, Math.ceil(tableData.length / pageSize) - 1);
         if (page > lastPage) setPage(lastPage);
-    }, [tableData.length, page, pageSize, setPage]);
+    }, [tableData.length, page, pageSize, setPage, pageProp]);
 
     const setTableDataAction = useCallback((rows: BaseRow<T>[]) => {
         setTableData(rows);
